@@ -56,7 +56,7 @@ func BenchmarkCompressCorpus(b *testing.B) {
 			b.ReportAllocs()
 			b.SetBytes(int64(len(corpus.data)))
 			b.ResetTimer()
-			for b.Loop() {
+			for i := 0; i < b.N; i++ {
 				_, _ = Compress(corpus.data, opts)
 			}
 			b.ReportMetric(compressionRatio(encoded, corpus.data), "ratio")
@@ -78,7 +78,7 @@ func BenchmarkCompressToWriterCorpus(b *testing.B) {
 			b.ReportAllocs()
 			b.SetBytes(int64(len(corpus.data)))
 			b.ResetTimer()
-			for b.Loop() {
+			for i := 0; i < b.N; i++ {
 				reader.Reset(corpus.data)
 				_, _, _ = CompressToWriter(io.Discard, reader, opts)
 			}
@@ -104,7 +104,7 @@ func BenchmarkCompressSearchLimit(b *testing.B) {
 				b.ReportAllocs()
 				b.SetBytes(int64(len(corpus.data)))
 				b.ResetTimer()
-				for b.Loop() {
+				for i := 0; i < b.N; i++ {
 					_, _ = Compress(corpus.data, opts)
 				}
 				b.ReportMetric(compressionRatio(encoded, corpus.data), "ratio")
@@ -126,7 +126,7 @@ func BenchmarkDecompressCorpus(b *testing.B) {
 				b.ReportAllocs()
 				b.SetBytes(int64(len(corpus.data)))
 				b.ResetTimer()
-				for b.Loop() {
+				for i := 0; i < b.N; i++ {
 					_, _, _ = DecompressBlock(encoded, len(corpus.data), opts)
 				}
 			})
@@ -164,7 +164,7 @@ func benchmarkReaderDecode(b *testing.B, decode func([]byte, int, *Options)) {
 				b.ReportAllocs()
 				b.SetBytes(int64(len(corpus.data)))
 				b.ResetTimer()
-				for b.Loop() {
+				for i := 0; i < b.N; i++ {
 					decode(encoded, len(corpus.data), opts)
 				}
 			})
@@ -178,14 +178,14 @@ func BenchmarkChecksum(b *testing.B) {
 
 	b.Run("unsigned", func(b *testing.B) {
 		var sum int32
-		for b.Loop() {
+		for i := 0; i < b.N; i++ {
 			sum = sumUnsigned(data)
 		}
 		_ = sum
 	})
 	b.Run("signed", func(b *testing.B) {
 		var sum int32
-		for b.Loop() {
+		for i := 0; i < b.N; i++ {
 			sum = sumSigned(data)
 		}
 		_ = sum
@@ -210,7 +210,7 @@ func BenchmarkDecompressChecksumMode(b *testing.B) {
 		b.Run(name, func(b *testing.B) {
 			b.ReportAllocs()
 			b.SetBytes(int64(len(data)))
-			for b.Loop() {
+			for i := 0; i < b.N; i++ {
 				_, _, _ = DecompressBlock(encoded, len(data), opts)
 			}
 		})
@@ -224,7 +224,7 @@ func BenchmarkDecompressOverlapBackref(b *testing.B) {
 	b.Run("slice", func(b *testing.B) {
 		b.ReportAllocs()
 		b.SetBytes(benchmarkCorpusSize)
-		for b.Loop() {
+		for i := 0; i < b.N; i++ {
 			_, _, _ = DecompressBlock(encoded, benchmarkCorpusSize, opts)
 		}
 	})
@@ -232,7 +232,7 @@ func BenchmarkDecompressOverlapBackref(b *testing.B) {
 		reader := bytes.NewReader(encoded)
 		b.ReportAllocs()
 		b.SetBytes(benchmarkCorpusSize)
-		for b.Loop() {
+		for i := 0; i < b.N; i++ {
 			reader.Reset(encoded)
 			_, _ = DecompressToWriter(io.Discard, reader, benchmarkCorpusSize, opts)
 		}
