@@ -192,6 +192,7 @@ func TestCompressSearchLimitBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	outside, err := Compress(input, &CompressOptions{SearchLimit: 2048})
 	if err != nil {
 		t.Fatal(err)
@@ -199,6 +200,102 @@ func TestCompressSearchLimitBoundary(t *testing.T) {
 	if len(inside) >= len(outside) {
 		t.Fatalf("larger search limit did not find long-distance matches: inside=%d outside=%d", len(inside), len(outside))
 	}
+}
+
+func TestCompressOffsetBoundary(t *testing.T) {
+	prefix := make([]byte, WindowSize)
+	_, _ = rand.New(rand.NewSource(3)).Read(prefix)
+
+	compressors := []struct {
+		name     string
+		compress func([]byte, *CompressOptions) ([]byte, error)
+	}{
+		{
+			name: "slice",
+			compress: func(input []byte, opts *CompressOptions) ([]byte, error) {
+				return Compress(input, opts)
+			},
+		},
+		{
+			name: "stream",
+			compress: func(input []byte, opts *CompressOptions) ([]byte, error) {
+				var encoded bytes.Buffer
+				_, _, err := CompressToWriter(&encoded, bytes.NewReader(input), opts)
+				return encoded.Bytes(), err
+			},
+		},
+	}
+	boundaries := []struct {
+		name       string
+		repeated   []byte
+		wantOffset int
+	}{
+		{name: "4095", repeated: prefix[1 : 1+MaxMatch], wantOffset: MaxOffset},
+		{name: "4096", repeated: prefix[:MaxMatch], wantOffset: -1},
+	}
+
+	for _, compressor := range compressors {
+		t.Run(compressor.name, func(t *testing.T) {
+			for _, boundary := range boundaries {
+				t.Run(boundary.name, func(t *testing.T) {
+					input := append(append([]byte(nil), prefix...), boundary.repeated...)
+					encoded, err := compressor.compress(input, &CompressOptions{SearchLimit: WindowSize})
+					if err != nil {
+						t.Fatal(err)
+					}
+
+					decoded, err := Decompress(encoded, len(input), nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !bytes.Equal(decoded, input) {
+						t.Fatal("round-trip output differs")
+					}
+
+					offsets := compressedOffsets(encoded, len(input))
+					found := false
+					for _, offset := range offsets {
+						if offset == 0 {
+							t.Fatalf("encoder emitted forbidden zero offset; offsets=%v", offsets)
+						}
+						if offset == boundary.wantOffset {
+							found = true
+						}
+					}
+					if boundary.wantOffset >= 0 && !found {
+						t.Fatalf("encoder did not emit expected offset %d; offsets=%v", boundary.wantOffset, offsets)
+					}
+				})
+			}
+		})
+	}
+}
+
+// compressedOffsets extracts back-reference offsets from a compressed block.
+func compressedOffsets(encoded []byte, outLen int) []int {
+	var offsets []int
+	inputPos := 0
+	produced := 0
+
+	for produced < outLen {
+		flags := encoded[inputPos]
+		inputPos++
+		for bit := 0; bit < FlagBits && produced < outLen; bit++ {
+			if (flags>>bit)&1 == 1 {
+				inputPos++
+				produced++
+				continue
+			}
+
+			low := int(encoded[inputPos])
+			hi := int(encoded[inputPos+1])
+			inputPos += 2
+			offsets = append(offsets, low+((hi&0xf0)<<4))
+			produced += (hi & 0x0f) + MinMatchDefault
+		}
+	}
+
+	return offsets
 }
 
 func TestCompressAvoidsOverlapBackrefs(t *testing.T) {

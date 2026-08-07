@@ -113,8 +113,8 @@ func Compress(src []byte, opts *CompressOptions) ([]byte, error) {
 		return out, nil
 	}
 
-	if limit > WindowSize {
-		limit = WindowSize
+	if limit > MaxOffset {
+		limit = MaxOffset
 	}
 	if matchFinderInputTooLarge(len(src)) {
 		return nil, ErrInputTooLarge
@@ -181,7 +181,7 @@ func (finder *matchFinder) find(src []byte, pos, limit, minMatch int) (int, int)
 
 	for candidate >= 0 {
 		offset := pos - candidate
-		if offset > limit || offset > WindowSize {
+		if offset > limit {
 			break
 		}
 		candidateMaxLen := min(maxLen, offset)

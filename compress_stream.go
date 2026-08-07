@@ -125,7 +125,7 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 		minMatch = MinMatchDefault
 	}
 
-	searchLimit := min(opts.SearchLimit, WindowSize)
+	searchLimit := min(opts.SearchLimit, MaxOffset)
 
 	signed := opts.Checksum == ChecksumSigned
 	var checksum int32
@@ -322,7 +322,7 @@ func (finder *streamMatchFinder) find(
 
 	for candidate >= 0 {
 		distance := pos - candidate
-		if distance > int64(limit) || distance > WindowSize {
+		if distance > int64(limit) {
 			break
 		}
 		offset := int(distance)

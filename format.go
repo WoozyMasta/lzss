@@ -9,6 +9,9 @@ const (
 	// WindowSize is the sliding window size (ring buffer).
 	WindowSize = 4096
 
+	// MaxOffset is the maximum backward distance encodable in the 12-bit pointer field.
+	MaxOffset = (1 << 12) - 1
+
 	// windowMask enables faster modulo for the power-of-two window size.
 	windowMask = WindowSize - 1
 
