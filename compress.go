@@ -44,14 +44,15 @@ func DefaultCompressOptions() *CompressOptions {
 
 // Compress compresses src. Options nil means DefaultCompressOptions().
 func Compress(src []byte, opts *CompressOptions) ([]byte, error) {
-	if opts == nil {
-		opts = DefaultCompressOptions()
+	normalized, err := normalizeCompressOptions(opts)
+	if err != nil {
+		return nil, err
 	}
 	if len(src) == 0 {
 		return nil, ErrEmptyInput
 	}
 
-	signed := opts.Checksum == ChecksumSigned
+	signed := normalized.checksum == ChecksumSigned
 	var crc int32
 	if signed {
 		crc = sumSigned(src)
@@ -80,13 +81,10 @@ func Compress(src []byte, opts *CompressOptions) ([]byte, error) {
 	}
 
 	startChunk()
-	minMatch := opts.MinMatchLength
-	if minMatch == 0 {
-		minMatch = MinMatchDefault
-	}
+	minMatch := normalized.minMatchLength
 
 	// If search limit is 0, we don't need to search for matches.
-	limit := opts.SearchLimit
+	limit := normalized.searchLimit
 	if limit <= 0 {
 		// Fast path for literals only (no match search window needed).
 		for i := range src {
@@ -113,9 +111,6 @@ func Compress(src []byte, opts *CompressOptions) ([]byte, error) {
 		return out, nil
 	}
 
-	if limit > MaxOffset {
-		limit = MaxOffset
-	}
 	if matchFinderInputTooLarge(len(src)) {
 		return nil, ErrInputTooLarge
 	}

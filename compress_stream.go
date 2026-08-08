@@ -116,18 +116,16 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 	if src == nil {
 		return 0, 0, ErrNilReader
 	}
-	if opts == nil {
-		opts = DefaultCompressOptions()
+
+	normalized, err := normalizeCompressOptions(opts)
+	if err != nil {
+		return 0, 0, err
 	}
 
-	minMatch := opts.MinMatchLength
-	if minMatch == 0 {
-		minMatch = MinMatchDefault
-	}
+	minMatch := normalized.minMatchLength
+	searchLimit := normalized.searchLimit
 
-	searchLimit := min(opts.SearchLimit, MaxOffset)
-
-	signed := opts.Checksum == ChecksumSigned
+	signed := normalized.checksum == ChecksumSigned
 	var checksum int32
 	addChecksum := func(b byte) {
 		if signed {

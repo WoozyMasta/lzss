@@ -26,8 +26,12 @@ func DecompressToWriter(dst io.Writer, src io.Reader, outLen int, opts *Options)
 	if err != nil {
 		return 0, err
 	}
+	normalized, err := normalizeOptions(opts)
+	if err != nil {
+		return 0, err
+	}
 
-	err = decompressToWriterFromByteReader(dst, countingReader, outLen, opts)
+	err = decompressToWriterFromByteReader(dst, countingReader, outLen, normalized)
 	if err != nil {
 		return countingReader.count, err
 	}
@@ -36,21 +40,14 @@ func DecompressToWriter(dst io.Writer, src io.Reader, outLen int, opts *Options)
 }
 
 // decompressToWriterFromByteReader decompresses one LZSS block into writer from counted source.
-func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outLen int, opts *Options) error {
-	if opts == nil {
-		opts = DefaultOptions()
-	}
-
+func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outLen int, opts normalizedOptions) error {
 	if outLen < 0 {
 		return ErrNegativeOutLen
 	}
 
-	minMatch := opts.MinMatchLength
-	if minMatch == 0 {
-		minMatch = MinMatchDefault
-	}
+	minMatch := opts.minMatchLength
 
-	signed := opts.Checksum == ChecksumSigned
+	signed := opts.checksum == ChecksumSigned
 	var calcCrc int32
 	window := make([]byte, WindowSize)
 	windowPos := 0
@@ -61,8 +58,9 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 		addChecksum     func(byte)
 		addChecksumSpan func([]byte)
 	)
+
 	switch {
-	case !opts.VerifyChecksum:
+	case !opts.verifyChecksum:
 		addChecksum = func(byte) {}
 		addChecksumSpan = func([]byte) {}
 
@@ -264,7 +262,7 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 		return err
 	}
 
-	if !opts.VerifyChecksum {
+	if !opts.verifyChecksum {
 		return nil
 	}
 

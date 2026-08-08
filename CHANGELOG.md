@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning][].
 
 ### Fixed
 
+* Reject invalid checksum modes and match lengths before encoding or decoding.
+* Normalize codec options consistently across slice and stream APIs.
 * Prevented encoders from serializing backward distance 4096 as offset 0.
 
 ## [0.2.0][] - 2026-06-17

@@ -28,4 +28,8 @@ var (
 	ErrEmptyInput = errors.New("input is empty")
 	// ErrInputTooLarge indicates that input exceeds the match finder's supported size.
 	ErrInputTooLarge = errors.New("input is too large")
+	// ErrInvalidMinMatchLength indicates that the minimum match length is unsupported.
+	ErrInvalidMinMatchLength = errors.New("minimum match length must be 2 or 3")
+	// ErrInvalidChecksumMode indicates that the checksum mode is unsupported.
+	ErrInvalidChecksumMode = errors.New("invalid checksum mode")
 )

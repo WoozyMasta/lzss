@@ -18,7 +18,11 @@ func Decompress(src []byte, outLen int, opts *Options) ([]byte, error) {
 		return nil, ErrInputTooShort
 	}
 
-	out, consumed, err := DecompressBlock(src, outLen, opts)
+	normalized, err := normalizeOptions(opts)
+	if err != nil {
+		return nil, err
+	}
+	out, consumed, err := decompressFromSlice(src, outLen, normalized)
 	if err != nil {
 		return nil, err
 	}
@@ -38,7 +42,12 @@ func DecompressBlock(src []byte, outLen int, opts *Options) ([]byte, int, error)
 		return nil, 0, ErrInputTooShort
 	}
 
-	return decompressFromSlice(src, outLen, opts)
+	normalized, err := normalizeOptions(opts)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return decompressFromSlice(src, outLen, normalized)
 }
 
 // DecompressFromReader decompresses one LZSS block from r and returns consumed bytes.
@@ -48,8 +57,12 @@ func DecompressFromReader(r io.Reader, outLen int, opts *Options) ([]byte, int64
 	if err != nil {
 		return nil, 0, err
 	}
+	normalized, err := normalizeOptions(opts)
+	if err != nil {
+		return nil, 0, err
+	}
 
-	out, err := decompressFromByteReader(countingReader, outLen, opts)
+	out, err := decompressFromByteReader(countingReader, outLen, normalized)
 	if err != nil {
 		return nil, countingReader.count, err
 	}
@@ -64,10 +77,14 @@ func DecompressNFromReader(r io.Reader, outLens []int, opts *Options) ([][]byte,
 	if err != nil {
 		return nil, 0, err
 	}
+	normalized, err := normalizeOptions(opts)
+	if err != nil {
+		return nil, 0, err
+	}
 
 	blocks := make([][]byte, 0, len(outLens))
 	for i, outLen := range outLens {
-		block, decodeErr := decompressFromByteReader(countingReader, outLen, opts)
+		block, decodeErr := decompressFromByteReader(countingReader, outLen, normalized)
 		if decodeErr != nil {
 			return blocks, countingReader.count, fmt.Errorf("decode block %d: %w", i, decodeErr)
 		}
@@ -89,6 +106,10 @@ func DecompressUntilEOF(r io.Reader, nextOutLen func() (int, bool), opts *Option
 	if err != nil {
 		return nil, 0, err
 	}
+	normalized, err := normalizeOptions(opts)
+	if err != nil {
+		return nil, 0, err
+	}
 
 	var blocks [][]byte
 	for i := 0; ; i++ {
@@ -97,7 +118,7 @@ func DecompressUntilEOF(r io.Reader, nextOutLen func() (int, bool), opts *Option
 			break
 		}
 
-		block, decodeErr := decompressFromByteReader(countingReader, outLen, opts)
+		block, decodeErr := decompressFromByteReader(countingReader, outLen, normalized)
 		if decodeErr != nil {
 			return blocks, countingReader.count, fmt.Errorf("decode block %d: %w", i, decodeErr)
 		}
@@ -131,21 +152,14 @@ func newCountingByteReader(r io.Reader) (*countingByteReader, error) {
 }
 
 // decompressFromByteReader decompresses from a byte reader.
-func decompressFromByteReader(r io.ByteReader, outLen int, opts *Options) ([]byte, error) {
-	if opts == nil {
-		opts = DefaultOptions()
-	}
-
+func decompressFromByteReader(r io.ByteReader, outLen int, opts normalizedOptions) ([]byte, error) {
 	if outLen < 0 {
 		return nil, ErrNegativeOutLen
 	}
 
-	minMatch := opts.MinMatchLength
-	if minMatch == 0 {
-		minMatch = MinMatchDefault
-	}
+	minMatch := opts.minMatchLength
 
-	signed := opts.Checksum == ChecksumSigned
+	signed := opts.checksum == ChecksumSigned
 	var calcCrc int32
 	out := make([]byte, outLen)
 	pos := 0
@@ -282,7 +296,7 @@ func decompressFromByteReader(r io.ByteReader, outLen int, opts *Options) ([]byt
 	}
 	readCrc := binary.LittleEndian.Uint32(checksumBytes[:])
 
-	if opts.VerifyChecksum {
+	if opts.verifyChecksum {
 		if signed {
 			// #nosec G115 -- intentional: compare stored uint32 as int32 for signed checksum
 			if calcCrc != int32(readCrc) {
@@ -300,25 +314,18 @@ func decompressFromByteReader(r io.ByteReader, outLen int, opts *Options) ([]byt
 }
 
 // decompressFromSlice decompresses one LZSS block from in-memory bytes and reports consumed input bytes.
-func decompressFromSlice(src []byte, outLen int, opts *Options) ([]byte, int, error) {
-	if opts == nil {
-		opts = DefaultOptions()
-	}
-
+func decompressFromSlice(src []byte, outLen int, opts normalizedOptions) ([]byte, int, error) {
 	if outLen < 0 {
 		return nil, 0, ErrNegativeOutLen
 	}
 
-	minMatch := opts.MinMatchLength
-	if minMatch == 0 {
-		minMatch = MinMatchDefault
-	}
+	minMatch := opts.minMatchLength
 
-	if !opts.VerifyChecksum {
+	if !opts.verifyChecksum {
 		return decompressFromSliceNoChecksum(src, outLen, minMatch)
 	}
 
-	if opts.Checksum == ChecksumSigned {
+	if opts.checksum == ChecksumSigned {
 		return decompressFromSliceSigned(src, outLen, minMatch)
 	}
 

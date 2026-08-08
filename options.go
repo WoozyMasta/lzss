@@ -45,3 +45,65 @@ func SignedLenientOptions() *Options {
 		VerifyChecksum: false,
 	}
 }
+
+// normalizedOptions contains validated decoder settings used by internal paths.
+type normalizedOptions struct {
+	checksum       ChecksumMode
+	verifyChecksum bool
+	minMatchLength int
+}
+
+// normalizedCompressOptions contains validated encoder settings.
+type normalizedCompressOptions struct {
+	checksum       ChecksumMode
+	searchLimit    int
+	minMatchLength int
+}
+
+// normalizeOptions applies defaults and validates decoder options once per API call.
+func normalizeOptions(opts *Options) (normalizedOptions, error) {
+	if opts == nil {
+		opts = DefaultOptions()
+	}
+
+	minMatch := opts.MinMatchLength
+	if minMatch == 0 {
+		minMatch = MinMatchDefault
+	}
+	if minMatch != MinMatch2 && minMatch != MinMatchDefault {
+		return normalizedOptions{}, ErrInvalidMinMatchLength
+	}
+	if opts.Checksum != ChecksumUnsigned && opts.Checksum != ChecksumSigned {
+		return normalizedOptions{}, ErrInvalidChecksumMode
+	}
+
+	return normalizedOptions{
+		checksum:       opts.Checksum,
+		verifyChecksum: opts.VerifyChecksum,
+		minMatchLength: minMatch,
+	}, nil
+}
+
+// normalizeCompressOptions applies defaults and validates encoder options once per API call.
+func normalizeCompressOptions(opts *CompressOptions) (normalizedCompressOptions, error) {
+	if opts == nil {
+		opts = DefaultCompressOptions()
+	}
+
+	minMatch := opts.MinMatchLength
+	if minMatch == 0 {
+		minMatch = MinMatchDefault
+	}
+	if minMatch != MinMatch2 && minMatch != MinMatchDefault {
+		return normalizedCompressOptions{}, ErrInvalidMinMatchLength
+	}
+	if opts.Checksum != ChecksumUnsigned && opts.Checksum != ChecksumSigned {
+		return normalizedCompressOptions{}, ErrInvalidChecksumMode
+	}
+
+	return normalizedCompressOptions{
+		checksum:       opts.Checksum,
+		searchLimit:    min(opts.SearchLimit, MaxOffset),
+		minMatchLength: minMatch,
+	}, nil
+}
