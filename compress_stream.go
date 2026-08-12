@@ -23,11 +23,12 @@ type countingWriter struct {
 
 // compressByteSource reads bytes from io.Reader via internal chunk buffer.
 type compressByteSource struct {
-	base  io.Reader
-	buf   []byte
-	pos   int
-	n     int
-	count int64
+	base       io.Reader
+	pendingErr error
+	buf        []byte
+	pos        int
+	n          int
+	count      int64
 }
 
 // streamMatchFinder indexes bounded stream history by short-prefix hash.
@@ -40,6 +41,9 @@ type streamMatchFinder struct {
 func (writer *countingWriter) Write(p []byte) (int, error) {
 	n, err := writer.base.Write(p)
 	writer.count += int64(n)
+	if err == nil && n < len(p) {
+		err = io.ErrShortWrite
+	}
 
 	return n, err
 }
@@ -59,22 +63,8 @@ func (source *compressByteSource) read(p []byte) (int, error) {
 
 // readByte reads one buffered source byte.
 func (source *compressByteSource) readByte() (byte, error) {
-	if source.pos >= source.n {
-		n, err := source.base.Read(source.buf)
-		switch {
-		case n > 0:
-			source.pos = 0
-			source.n = n
-
-		case err != nil:
-			if errors.Is(err, io.EOF) {
-				return 0, io.EOF
-			}
-			return 0, err
-
-		default:
-			return 0, io.ErrNoProgress
-		}
+	if err := source.refill(); err != nil {
+		return 0, err
 	}
 
 	b := source.buf[source.pos]
@@ -89,22 +79,34 @@ func (source *compressByteSource) refill() error {
 		return nil
 	}
 
-	n, err := source.base.Read(source.buf)
-	switch {
-	case n > 0:
-		source.pos = 0
-		source.n = n
-		return nil
-
-	case err != nil:
+	if source.pendingErr != nil {
+		err := source.pendingErr
+		if !errors.Is(err, io.EOF) {
+			source.pendingErr = nil
+		}
 		if errors.Is(err, io.EOF) {
 			return io.EOF
 		}
-		return err
 
-	default:
-		return io.ErrNoProgress
+		return err
 	}
+
+	n, err := source.base.Read(source.buf)
+	if n > 0 {
+		source.pos = 0
+		source.n = n
+		source.pendingErr = err
+		return nil
+	}
+	if err != nil {
+		if errors.Is(err, io.EOF) {
+			return io.EOF
+		}
+
+		return err
+	}
+
+	return io.ErrNoProgress
 }
 
 // CompressToWriter compresses one stream from src into dst using bounded memory.
@@ -142,10 +144,12 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 	}
 	countingWriter := &countingWriter{base: dst}
 	lookahead := make([]byte, 0, MaxMatch)
+	var sourceErr error
+	var streamPos int64
 
 	// fillLookahead reads until window reaches MaxMatch or source EOF.
 	fillLookahead := func() error {
-		for len(lookahead) < MaxMatch {
+		for len(lookahead) < MaxMatch && sourceErr == nil {
 			oldLen := len(lookahead)
 			lookahead = lookahead[:cap(lookahead)]
 			n, readErr := source.read(lookahead[oldLen:])
@@ -153,7 +157,13 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 			if errors.Is(readErr, io.EOF) {
 				return nil
 			}
+
 			if readErr != nil {
+				if len(lookahead) > 0 || streamPos > 0 {
+					sourceErr = readErr
+					return nil
+				}
+
 				return readErr
 			}
 		}
@@ -170,7 +180,6 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 
 	history := make([]byte, WindowSize)
 	historyPos := 0
-	streamPos := int64(0)
 	finder := new(streamMatchFinder)
 
 	// advance commits n bytes from lookahead into history and checksum.
@@ -277,17 +286,22 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 			}
 
 			advance(1)
-			b, readErr := source.readByte()
-			if readErr == nil {
-				lookahead = append(lookahead, b)
-			} else if !errors.Is(readErr, io.EOF) {
-				return source.count, countingWriter.count, readErr
+			if sourceErr == nil {
+				b, readErr := source.readByte()
+				if readErr == nil {
+					lookahead = append(lookahead, b)
+				} else if !errors.Is(readErr, io.EOF) {
+					sourceErr = readErr
+				}
 			}
 		}
 	}
 
 	if err := flushChunk(); err != nil {
 		return source.count, countingWriter.count, err
+	}
+	if sourceErr != nil {
+		return source.count, countingWriter.count, sourceErr
 	}
 
 	var checksumBytes [4]byte
@@ -374,4 +388,17 @@ func streamMatchLength(history []byte, historyStart int, lookahead []byte, maxLe
 	}
 
 	return length + matchLength(history, lookahead[length:], maxLen-length)
+}
+
+// writeFullOnce writes p without retrying and rejects a short nil-error write.
+func writeFullOnce(writer io.Writer, p []byte) error {
+	n, err := writer.Write(p)
+	if err != nil {
+		return err
+	}
+	if n < len(p) {
+		return io.ErrShortWrite
+	}
+
+	return nil
 }

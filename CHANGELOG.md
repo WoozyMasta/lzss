@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning][].
 * Reject invalid checksum modes and match lengths before encoding or decoding.
 * Normalize codec options consistently across slice and stream APIs.
 * Prevented encoders from serializing backward distance 4096 as offset 0.
+* Preserve reader errors returned alongside bytes
+  and reject short stream writes.
 
 ## [0.2.0][] - 2026-06-17
 

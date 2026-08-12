@@ -88,7 +88,7 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 		addChecksum(b)
 		writeBuf = append(writeBuf, b)
 		if len(writeBuf) == cap(writeBuf) {
-			if _, err := dst.Write(writeBuf); err != nil {
+			if err := writeFullOnce(dst, writeBuf); err != nil {
 				return err
 			}
 
@@ -107,7 +107,7 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 		addChecksumSpan(data)
 
 		if len(writeBuf)+len(data) > cap(writeBuf) {
-			if _, err := dst.Write(writeBuf); err != nil {
+			if err := writeFullOnce(dst, writeBuf); err != nil {
 				return err
 			}
 			writeBuf = writeBuf[:0]
@@ -121,7 +121,7 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 			return nil
 		}
 
-		_, err := dst.Write(writeBuf)
+		err := writeFullOnce(dst, writeBuf)
 		writeBuf = writeBuf[:0]
 		return err
 	}

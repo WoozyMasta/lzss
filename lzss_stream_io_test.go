@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Maxim Levchenko (WoozyMasta)
+// Source: github.com/woozymasta/lzss
+
+package lzss
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"testing"
+)
+
+func TestCompressToWriterProcessesBytesBeforeEOF(t *testing.T) {
+	input := []byte("bytes with eof")
+	want, err := Compress(input, &CompressOptions{SearchLimit: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var output bytes.Buffer
+	consumed, written, err := CompressToWriter(&output, &dataAndErrorReader{data: input, err: io.EOF}, &CompressOptions{SearchLimit: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if consumed != int64(len(input)) || written != int64(len(want)) || !bytes.Equal(output.Bytes(), want) {
+		t.Fatalf("consumed=%d written=%d wantWritten=%d outputMatches=%t", consumed, written, len(want), bytes.Equal(output.Bytes(), want))
+	}
+}
+
+func TestCompressToWriterProcessesBytesBeforeReaderError(t *testing.T) {
+	wantErr := errors.New("read failed")
+	for _, input := range [][]byte{[]byte("bytes then error"), bytes.Repeat([]byte("x"), MaxMatch)} {
+		var output bytes.Buffer
+		consumed, written, err := CompressToWriter(&output, &dataAndErrorReader{data: input, err: wantErr}, &CompressOptions{SearchLimit: 0})
+		if !errors.Is(err, wantErr) {
+			t.Fatalf("input length=%d: error = %v, want %v", len(input), err, wantErr)
+		}
+		if consumed != int64(len(input)) || written != int64(output.Len()) || written == 0 {
+			t.Fatalf("input length=%d: consumed=%d written=%d output=%d", len(input), consumed, written, output.Len())
+		}
+	}
+}
+
+func TestCompressToWriterRejectsShortWrite(t *testing.T) {
+	input := []byte("short writer payload")
+	writer := &shortWriteWriter{shortOnCall: 2}
+	consumed, written, err := CompressToWriter(writer, bytes.NewReader(input), &CompressOptions{SearchLimit: 0})
+	if !errors.Is(err, io.ErrShortWrite) {
+		t.Fatalf("error = %v, want %v", err, io.ErrShortWrite)
+	}
+	if consumed != int64(len(input)) || written != int64(writer.output.Len()) || written == 0 {
+		t.Fatalf("consumed=%d input=%d written=%d output=%d", consumed, len(input), written, writer.output.Len())
+	}
+}
+
+func TestDecompressToWriterRejectsShortWrite(t *testing.T) {
+	input := []byte("decoded output from short writer")
+	encoded, err := Compress(input, &CompressOptions{SearchLimit: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := &shortWriteWriter{shortOnCall: 1}
+	consumed, err := DecompressToWriter(writer, bytes.NewReader(encoded), len(input), nil)
+	if !errors.Is(err, io.ErrShortWrite) {
+		t.Fatalf("error = %v, want %v", err, io.ErrShortWrite)
+	}
+	if consumed != int64(len(encoded)) || writer.output.Len() == 0 || writer.output.Len() >= len(input) {
+		t.Fatalf("consumed=%d encoded=%d output=%d input=%d", consumed, len(encoded), writer.output.Len(), len(input))
+	}
+}
+
+func TestDecompressToWriterRejectsReaderNoProgress(t *testing.T) {
+	_, err := DecompressToWriter(io.Discard, noProgressReader{}, 1, nil)
+	if !errors.Is(err, io.ErrNoProgress) {
+		t.Fatalf("error = %v, want %v", err, io.ErrNoProgress)
+	}
+}
+
+// dataAndErrorReader returns its bytes and terminal error in the same Read call.
+type dataAndErrorReader struct {
+	data []byte
+	err  error
+	done bool
+}
+
+// Read returns the configured data and error once.
+func (reader *dataAndErrorReader) Read(p []byte) (int, error) {
+	if reader.done {
+		return 0, reader.err
+	}
+
+	reader.done = true
+	n := copy(p, reader.data)
+
+	return n, reader.err
+}
+
+// shortWriteWriter stores bytes and returns a short nil-error write on one call.
+type shortWriteWriter struct {
+	output      bytes.Buffer
+	calls       int
+	shortOnCall int
+}
+
+// Write returns a short write on the configured call.
+func (writer *shortWriteWriter) Write(p []byte) (int, error) {
+	writer.calls++
+	if writer.calls == writer.shortOnCall {
+		n := len(p) / 2
+		_, _ = writer.output.Write(p[:n])
+		return n, nil
+	}
+
+	return writer.output.Write(p)
+}
