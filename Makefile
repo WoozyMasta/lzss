@@ -4,12 +4,23 @@ ALIGNER     ?= betteralign
 BENCHSTAT   ?= benchstat
 BENCH_COUNT ?= 6
 BENCH_REF   ?= bench_baseline.txt
+ASMGEN_REF  ?= ./internal/asmgen
 FUZZ_TIME   ?= 20s
 
 .PHONY: check ci
 
-check: verify tidy fmt vet lint-fix align-fix test test-race fuzz
-ci: download tools-ci verify tidy-check fmt-check vet lint align test
+check: generate verify tidy fmt vet lint-fix align-fix test test-race fuzz
+ci: download tools-ci generate-check verify tidy-check fmt-check vet lint align test
+
+.PHONY: generate generate-check
+
+generate:
+	GOWORK=off $(GO) -C $(ASMGEN_REF) run . \
+		-out ../../checksum_amd64.s -stubs ../../checksum_amd64.go -pkg lzss
+	gofmt -w checksum_amd64.go
+
+generate-check: generate
+	git diff --exit-code -- checksum_amd64.s checksum_amd64.go
 
 .PHONY: test test-race
 
@@ -47,19 +58,24 @@ fuzz:
 
 download:
 	$(GO) mod download
+	GOWORK=off $(GO) -C $(ASMGEN_REF) mod download
 
 verify:
 	$(GO) mod verify
+	GOWORK=off $(GO) -C $(ASMGEN_REF) mod verify
 
 vet:
 	$(GO) vet ./...
+	GOWORK=off $(GO) -C $(ASMGEN_REF) vet ./...
 
 tidy:
 	$(GO) mod tidy
+	GOWORK=off $(GO) -C $(ASMGEN_REF) mod tidy
 
 tidy-check:
 	@$(GO) mod tidy
-	@git diff --stat --exit-code -- go.mod go.sum || ( \
+	@GOWORK=off $(GO) -C $(ASMGEN_REF) mod tidy
+	@git diff --stat --exit-code -- go.mod go.sum $(ASMGEN_REF)/go.mod $(ASMGEN_REF)/go.sum || ( \
 		echo "go mod tidy: repository is not tidy"; \
 		exit 1; \
 	)

@@ -23,6 +23,9 @@ type benchmarkCorpus struct {
 
 var benchmarkCorpora = newBenchmarkCorpora()
 
+// benchmarkChecksumSink keeps checksum results observable in benchmarks.
+var benchmarkChecksumSink int32
+
 // newBenchmarkCorpora builds deterministic inputs for distinct codec workloads.
 func newBenchmarkCorpora() []benchmarkCorpus {
 	incompressible := make([]byte, benchmarkCorpusSize)
@@ -173,23 +176,57 @@ func benchmarkReaderDecode(b *testing.B, decode func([]byte, int, *Options)) {
 }
 
 func BenchmarkChecksum(b *testing.B) {
-	data := benchmarkCorpora[2].data
-	b.SetBytes(int64(len(data)))
+	sizes := []int{0, 1, 8, 16, 32, 64, 256, 4 << 10, 64 << 10, 1 << 20}
+	for _, size := range sizes {
+		data := make([]byte, size)
+		if size == benchmarkCorpusSize {
+			data = benchmarkCorpora[2].data
+		} else {
+			_, _ = rand.New(rand.NewSource(int64(size + 1))).Read(data)
+		}
 
-	b.Run("unsigned", func(b *testing.B) {
-		var sum int32
-		for i := 0; i < b.N; i++ {
-			sum = sumUnsigned(data)
+		for _, mode := range []string{"unsigned", "signed"} {
+			for _, implementation := range []string{"pure", "sse2", "production"} {
+				b.Run(strconv.Itoa(size)+"/"+mode+"/"+implementation, func(b *testing.B) {
+					b.SetBytes(int64(len(data)))
+					b.ReportAllocs()
+					switch mode {
+					case "unsigned":
+						switch implementation {
+						case "pure":
+							for i := 0; i < b.N; i++ {
+								benchmarkChecksumSink += sumUnsignedPure(data)
+							}
+						case "sse2":
+							for i := 0; i < b.N; i++ {
+								benchmarkChecksumSink += sumUnsignedSSE2(data)
+							}
+						case "production":
+							for i := 0; i < b.N; i++ {
+								benchmarkChecksumSink += sumUnsigned(data)
+							}
+						}
+
+					case "signed":
+						switch implementation {
+						case "pure":
+							for i := 0; i < b.N; i++ {
+								benchmarkChecksumSink += sumSignedPure(data)
+							}
+						case "sse2":
+							for i := 0; i < b.N; i++ {
+								benchmarkChecksumSink += sumSignedSSE2(data)
+							}
+						case "production":
+							for i := 0; i < b.N; i++ {
+								benchmarkChecksumSink += sumSigned(data)
+							}
+						}
+					}
+				})
+			}
 		}
-		_ = sum
-	})
-	b.Run("signed", func(b *testing.B) {
-		var sum int32
-		for i := 0; i < b.N; i++ {
-			sum = sumSigned(data)
-		}
-		_ = sum
-	})
+	}
 }
 
 func BenchmarkDecompressChecksumMode(b *testing.B) {

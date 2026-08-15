@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning][].
 * Preserve reader errors returned alongside bytes
   and reject short stream writes.
 
+### Changed
+
+* Accelerate large amd64 checksum calculations with SSE2.
+
 ## [0.2.0][] - 2026-06-17
 
 ### Added
