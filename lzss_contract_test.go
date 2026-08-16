@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"math/rand"
@@ -360,6 +361,84 @@ func TestDecompressBlockLenientModesIgnoreChecksum(t *testing.T) {
 		if consumed != len(encoded) || !bytes.Equal(decoded, raw) {
 			t.Fatalf("lenient decode mismatch: consumed=%d encoded=%d", consumed, len(encoded))
 		}
+	}
+}
+
+// TestDecompressBlockChecksumModeParity checks strict and lenient slice paths
+// for both checksum modes.
+func TestDecompressBlockChecksumModeParity(t *testing.T) {
+	raw := bytes.Repeat([]byte{0x00, 0x7f, 0x80, 0xff}, 32)
+
+	for _, checksum := range []ChecksumMode{ChecksumUnsigned, ChecksumSigned} {
+		encoded, err := Compress(raw, &CompressOptions{Checksum: checksum, SearchLimit: 0})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, verify := range []bool{true, false} {
+			for _, corrupt := range []bool{true, false} {
+				name := fmt.Sprintf("mode=%d/verify=%t/corrupt=%t", checksum, verify, corrupt)
+				t.Run(name, func(t *testing.T) {
+					input := append([]byte(nil), encoded...)
+					if corrupt {
+						input[len(input)-1] ^= 0xff
+					}
+
+					decoded, consumed, err := DecompressBlock(input, len(raw), &Options{
+						Checksum:       checksum,
+						VerifyChecksum: verify,
+					})
+					wantErr := verify && corrupt
+					if (err != nil) != wantErr {
+						t.Fatalf("error = %v, wantErr %t", err, wantErr)
+					}
+					if consumed != len(input) {
+						t.Fatalf("consumed=%d want=%d", consumed, len(input))
+					}
+					if wantErr {
+						if decoded != nil {
+							t.Fatalf("decoded output on checksum error: %x", decoded)
+						}
+						return
+					}
+					if !bytes.Equal(decoded, raw) {
+						t.Fatalf("decoded output differs from input")
+					}
+				})
+			}
+		}
+	}
+}
+
+// TestDecompressBlockTruncatedChecksumConsumption preserves strict and lenient
+// consumed-byte semantics.
+func TestDecompressBlockTruncatedChecksumConsumption(t *testing.T) {
+	encoded, err := Compress([]byte("checksum trailer"), &CompressOptions{SearchLimit: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded = encoded[:len(encoded)-2]
+	checksumStart := len(encoded) - 2
+
+	for _, test := range []struct {
+		name     string
+		verify   bool
+		consumed int
+	}{
+		{name: "strict", verify: true, consumed: len(encoded)},
+		{name: "lenient", verify: false, consumed: checksumStart},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, consumed, err := DecompressBlock(encoded, len("checksum trailer"), &Options{
+				VerifyChecksum: test.verify,
+			})
+			if !errors.Is(err, ErrInputTooShort) {
+				t.Fatalf("error=%v want=%v", err, ErrInputTooShort)
+			}
+			if consumed != test.consumed {
+				t.Fatalf("consumed=%d want=%d", consumed, test.consumed)
+			}
+		})
 	}
 }
 

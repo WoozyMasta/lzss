@@ -319,32 +319,42 @@ func decompressFromSlice(src []byte, outLen int, opts normalizedOptions) ([]byte
 		return nil, 0, ErrNegativeOutLen
 	}
 
-	minMatch := opts.minMatchLength
+	out, consumed, storedChecksum, err := decompressFromSliceCore(src, outLen, opts.minMatchLength, opts.verifyChecksum)
+	if err != nil {
+		return nil, consumed, err
+	}
 
 	if !opts.verifyChecksum {
-		return decompressFromSliceNoChecksum(src, outLen, minMatch)
+		return out, consumed, nil
 	}
 
 	if opts.checksum == ChecksumSigned {
-		return decompressFromSliceSigned(src, outLen, minMatch)
+		calcChecksum := sumSigned(out)
+		// #nosec G115 -- stored checksum is the signed sum's two's-complement bit pattern.
+		if calcChecksum != int32(storedChecksum) {
+			return nil, consumed, fmt.Errorf("checksum mismatch (signed): got=0x%x expected=0x%x", uint32(calcChecksum), storedChecksum)
+		}
+	} else {
+		// #nosec G115 -- compare the unsigned sum's two's-complement bit pattern.
+		calcChecksum := uint32(sumUnsigned(out))
+		if calcChecksum != storedChecksum {
+			return nil, consumed, fmt.Errorf("checksum mismatch (unsigned): got=0x%x expected=0x%x", calcChecksum, storedChecksum)
+		}
 	}
 
-	return decompressFromSliceUnsigned(src, outLen, minMatch)
+	return out, consumed, nil
 }
 
-// decompressFromSliceUnsigned is the hot path for default unsigned checksum mode.
-//
-//nolint:dupl // Intentional specialization for hot loop performance.
-func decompressFromSliceUnsigned(src []byte, outLen, minMatch int) ([]byte, int, error) {
-	var calcCrc uint32
+// decompressFromSliceCore decodes one block without checksum arithmetic and
+// returns the stored checksum and consumed-byte count.
+func decompressFromSliceCore(src []byte, outLen, minMatch int, verifyChecksum bool) ([]byte, int, uint32, error) {
 	out := make([]byte, outLen)
 	inPos := 0
 	pos := 0
 
-	// Iterate over output bytes.
 	for pos < outLen {
 		if inPos >= len(src) {
-			return nil, inPos, ErrUnexpectedEOF
+			return nil, inPos, 0, ErrUnexpectedEOF
 		}
 
 		flagByte := src[inPos]
@@ -352,238 +362,11 @@ func decompressFromSliceUnsigned(src []byte, outLen, minMatch int) ([]byte, int,
 
 		if flagByte == 0xff && outLen-pos >= FlagBits {
 			if len(src)-inPos < FlagBits {
-				return nil, inPos, ErrUnexpectedEOFBit
+				return nil, inPos, 0, ErrUnexpectedEOFBit
 			}
 
 			literals := src[inPos : inPos+FlagBits]
 			copy(out[pos:pos+FlagBits], literals)
-			calcCrc += sumUnsignedU32(literals)
-			inPos += FlagBits
-			pos += FlagBits
-			continue
-		}
-
-		// Iterate over flag bits for each output byte.
-		for bit := range FlagBits {
-			if pos >= outLen {
-				break
-			}
-
-			// If bit is 1, it's a literal: 1 bit, 1 byte otherwise it's a pointer.
-			if (flagByte>>bit)&1 == 1 {
-				if inPos >= len(src) {
-					return nil, inPos, ErrUnexpectedEOFBit
-				}
-
-				b := src[inPos]
-				inPos++
-
-				out[pos] = b
-				calcCrc += uint32(b)
-				pos++
-
-				continue
-			}
-
-			if inPos+2 > len(src) {
-				return nil, inPos, ErrUnexpectedEOFBit
-			}
-
-			lo := int(src[inPos])
-			hi := int(src[inPos+1])
-			inPos += 2
-
-			// Pointer byte layout: [offset_lo8, (offset_hi4<<4)|(length-minMatch)].
-			offset := lo + ((hi & 0xF0) << 4)
-			length := (hi & 0x0F) + minMatch
-
-			rpos := pos - offset // source start in output buffer
-			need := length       // bytes to copy (may be capped by outLen later)
-
-			// Offset can refer before start of output: fill with Filler (0x20) for those bytes.
-			if rpos < 0 {
-				fillCount := min(-rpos, need)
-				endFill := min(pos+fillCount, outLen)
-				for j := pos; j < endFill; j++ {
-					out[j] = Filler
-					calcCrc += uint32(Filler)
-				}
-				pos += fillCount
-				need -= fillCount
-				rpos = 0
-			}
-
-			// Copy bytes from source to output.
-			if need > 0 && pos < outLen {
-				if pos+need > outLen {
-					need = outLen - pos
-				}
-				// Overlapping back-ref (offset < need): must copy byte-by-byte so each written byte
-				// is visible to the next read (RLE-like). copy(dst, src) does not handle overlap.
-				if offset < need {
-					for k := 0; k < need; k++ {
-						b := out[rpos+k]
-						out[pos+k] = b
-						calcCrc += uint32(b)
-					}
-				} else {
-					srcSpan := out[rpos : rpos+need]
-					calcCrc += sumUnsignedU32(srcSpan)
-					copy(out[pos:pos+need], srcSpan)
-				}
-				pos += need
-			}
-		}
-	}
-
-	var checksumBytes [4]byte
-	for i := range 4 {
-		if inPos >= len(src) {
-			return nil, inPos, ErrInputTooShort
-		}
-
-		checksumBytes[i] = src[inPos]
-		inPos++
-	}
-	readCrc := binary.LittleEndian.Uint32(checksumBytes[:])
-
-	if calcCrc != readCrc {
-		return nil, inPos, fmt.Errorf("checksum mismatch (unsigned): got=0x%x expected=0x%x", calcCrc, readCrc)
-	}
-
-	return out, inPos, nil
-}
-
-// decompressFromSliceSigned is the hot path for signed checksum mode.
-//
-//nolint:dupl // Intentional specialization for hot loop performance.
-func decompressFromSliceSigned(src []byte, outLen, minMatch int) ([]byte, int, error) {
-	var calcCrc int32
-	out := make([]byte, outLen)
-	inPos := 0
-	pos := 0
-
-	// Iterate over output bytes.
-	for pos < outLen {
-		if inPos >= len(src) {
-			return nil, inPos, ErrUnexpectedEOF
-		}
-
-		flagByte := src[inPos]
-		inPos++
-
-		// Iterate over flag bits for each output byte.
-		for bit := range FlagBits {
-			if pos >= outLen {
-				break
-			}
-
-			// If bit is 1, it's a literal: 1 bit, 1 byte otherwise it's a pointer.
-			if (flagByte>>bit)&1 == 1 {
-				if inPos >= len(src) {
-					return nil, inPos, ErrUnexpectedEOFBit
-				}
-
-				b := src[inPos]
-				inPos++
-
-				out[pos] = b
-				calcCrc += signedByteAsInt32(b)
-				pos++
-
-				continue
-			}
-
-			if inPos+2 > len(src) {
-				return nil, inPos, ErrUnexpectedEOFBit
-			}
-
-			lo := int(src[inPos])
-			hi := int(src[inPos+1])
-			inPos += 2
-
-			// Pointer byte layout: [offset_lo8, (offset_hi4<<4)|(length-minMatch)].
-			offset := lo + ((hi & 0xF0) << 4)
-			length := (hi & 0x0F) + minMatch
-
-			rpos := pos - offset // source start in output buffer
-			need := length       // bytes to copy (may be capped by outLen later)
-
-			// Offset can refer before start of output: fill with Filler (0x20) for those bytes.
-			if rpos < 0 {
-				fillCount := min(-rpos, need)
-				endFill := min(pos+fillCount, outLen)
-				for j := pos; j < endFill; j++ {
-					out[j] = Filler
-					calcCrc += signedByteAsInt32(Filler)
-				}
-				pos += fillCount
-				need -= fillCount
-				rpos = 0
-			}
-
-			// Copy bytes from source to output.
-			if need > 0 && pos < outLen {
-				if pos+need > outLen {
-					need = outLen - pos
-				}
-				// Overlapping back-ref (offset < need): must copy byte-by-byte so each written byte
-				// is visible to the next read (RLE-like). copy(dst, src) does not handle overlap.
-				if offset < need {
-					for k := 0; k < need; k++ {
-						b := out[rpos+k]
-						out[pos+k] = b
-						calcCrc += signedByteAsInt32(b)
-					}
-				} else {
-					srcSpan := out[rpos : rpos+need]
-					calcCrc += sumSignedI32(srcSpan)
-					copy(out[pos:pos+need], srcSpan)
-				}
-				pos += need
-			}
-		}
-	}
-
-	var checksumBytes [4]byte
-	for i := range 4 {
-		if inPos >= len(src) {
-			return nil, inPos, ErrInputTooShort
-		}
-
-		checksumBytes[i] = src[inPos]
-		inPos++
-	}
-	readCrc := binary.LittleEndian.Uint32(checksumBytes[:])
-
-	// #nosec G115 -- intentional: compare stored uint32 as int32 for signed checksum
-	if calcCrc != int32(readCrc) {
-		return nil, inPos, fmt.Errorf("checksum mismatch (signed): got=0x%x expected=0x%x", uint32(calcCrc), readCrc)
-	}
-
-	return out, inPos, nil
-}
-
-// decompressFromSliceNoChecksum decodes without checksum arithmetic but still consumes the trailing checksum.
-func decompressFromSliceNoChecksum(src []byte, outLen, minMatch int) ([]byte, int, error) {
-	out := make([]byte, outLen)
-	inPos := 0
-	pos := 0
-
-	for pos < outLen {
-		if inPos >= len(src) {
-			return nil, inPos, ErrUnexpectedEOF
-		}
-
-		flagByte := src[inPos]
-		inPos++
-
-		if flagByte == 0xff && outLen-pos >= FlagBits {
-			if len(src)-inPos < FlagBits {
-				return nil, inPos, ErrUnexpectedEOFBit
-			}
-
-			copy(out[pos:pos+FlagBits], src[inPos:inPos+FlagBits])
 			inPos += FlagBits
 			pos += FlagBits
 			continue
@@ -596,7 +379,7 @@ func decompressFromSliceNoChecksum(src []byte, outLen, minMatch int) ([]byte, in
 
 			if (flagByte>>bit)&1 == 1 {
 				if inPos >= len(src) {
-					return nil, inPos, ErrUnexpectedEOFBit
+					return nil, inPos, 0, ErrUnexpectedEOFBit
 				}
 
 				out[pos] = src[inPos]
@@ -606,17 +389,21 @@ func decompressFromSliceNoChecksum(src []byte, outLen, minMatch int) ([]byte, in
 			}
 
 			if inPos+2 > len(src) {
-				return nil, inPos, ErrUnexpectedEOFBit
+				return nil, inPos, 0, ErrUnexpectedEOFBit
 			}
 
 			lo := int(src[inPos])
 			hi := int(src[inPos+1])
 			inPos += 2
 
+			// Pointer byte layout: [offset_lo8, (offset_hi4<<4)|(length-minMatch)].
 			offset := lo + ((hi & 0xF0) << 4)
-			need := (hi & 0x0F) + minMatch
-			rpos := pos - offset
+			length := (hi & 0x0F) + minMatch
 
+			rpos := pos - offset // source start in output buffer
+			need := length       // bytes to copy (may be capped by outLen later)
+
+			// Offset can refer before start of output: fill with Filler (0x20) for those bytes.
 			if rpos < 0 {
 				fillCount := min(-rpos, need)
 				endFill := min(pos+fillCount, outLen)
@@ -628,37 +415,48 @@ func decompressFromSliceNoChecksum(src []byte, outLen, minMatch int) ([]byte, in
 				rpos = 0
 			}
 
+			// Copy bytes from source to output.
 			if need > 0 && pos < outLen {
 				if pos+need > outLen {
 					need = outLen - pos
 				}
+				// Overlapping back-ref (offset < need): must copy byte-by-byte so each written byte
+				// is visible to the next read (RLE-like). copy(dst, src) does not handle overlap.
 				if offset < need {
 					for k := 0; k < need; k++ {
 						out[pos+k] = out[rpos+k]
 					}
 				} else {
-					copy(out[pos:pos+need], out[rpos:rpos+need])
+					srcSpan := out[rpos : rpos+need]
+					copy(out[pos:pos+need], srcSpan)
 				}
 				pos += need
 			}
 		}
 	}
 
-	if len(src)-inPos < 4 {
-		return nil, inPos, ErrInputTooShort
+	var checksumBytes [4]byte
+	if verifyChecksum {
+		// Strict mode historically consumed available checksum bytes before reporting truncation.
+		for i := range checksumBytes {
+			if inPos >= len(src) {
+				return nil, inPos, 0, ErrInputTooShort
+			}
+
+			checksumBytes[i] = src[inPos]
+			inPos++
+		}
+	} else {
+		// Lenient mode checks the full trailer before consuming any bytes.
+		if len(src)-inPos < len(checksumBytes) {
+			return nil, inPos, 0, ErrInputTooShort
+		}
+
+		copy(checksumBytes[:], src[inPos:inPos+len(checksumBytes)])
+		inPos += len(checksumBytes)
 	}
 
-	return out, inPos + 4, nil
-}
-
-// sumUnsignedU32 returns unsigned sum of data bytes modulo uint32.
-func sumUnsignedU32(data []byte) uint32 {
-	var s uint32
-	for _, b := range data {
-		s += uint32(b)
-	}
-
-	return s
+	return out, inPos, binary.LittleEndian.Uint32(checksumBytes[:]), nil
 }
 
 // sumSignedI32 returns signed sum of data bytes modulo int32.
