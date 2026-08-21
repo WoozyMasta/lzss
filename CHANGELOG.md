@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning][].
 ### Changed
 
 * Accelerate large amd64 checksum calculations with SSE2.
+* Batch checksum calculation in reader and writer decode paths.
 
 ## [0.2.0][] - 2026-06-17
 

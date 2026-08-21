@@ -159,28 +159,8 @@ func decompressFromByteReader(r io.ByteReader, outLen int, opts normalizedOption
 
 	minMatch := opts.minMatchLength
 
-	signed := opts.checksum == ChecksumSigned
-	var calcCrc int32
 	out := make([]byte, outLen)
 	pos := 0
-
-	var addChecksum func(b byte)
-	var addChecksumSpan func(data []byte)
-	if signed {
-		addChecksum = func(b byte) {
-			calcCrc += signedByteAsInt32(b)
-		}
-		addChecksumSpan = func(data []byte) {
-			calcCrc += sumSignedI32(data)
-		}
-	} else {
-		addChecksum = func(b byte) {
-			calcCrc += int32(b)
-		}
-		addChecksumSpan = func(data []byte) {
-			calcCrc += sumUnsigned(data)
-		}
-	}
 
 	// Read a byte from the reader.
 	// If the reader returns an EOF error, return the error passed as eofErr.
@@ -219,7 +199,6 @@ func decompressFromByteReader(r io.ByteReader, outLen int, opts normalizedOption
 				}
 
 				out[pos] = b
-				addChecksum(b)
 				pos++
 			} else {
 				lo, err := readByte(ErrUnexpectedEOFBit)
@@ -247,7 +226,6 @@ func decompressFromByteReader(r io.ByteReader, outLen int, opts normalizedOption
 					endFill := min(pos+fillCount, outLen)
 					for j := pos; j < endFill; j++ {
 						out[j] = Filler
-						addChecksum(Filler)
 					}
 					pos += fillCount
 					need -= fillCount
@@ -265,11 +243,9 @@ func decompressFromByteReader(r io.ByteReader, outLen int, opts normalizedOption
 						for k := 0; k < need; k++ {
 							b := out[rpos+k]
 							out[pos+k] = b
-							addChecksum(b)
 						}
 					} else {
 						srcSpan := out[rpos : rpos+need]
-						addChecksumSpan(srcSpan)
 						copy(out[pos:pos+need], srcSpan)
 					}
 					pos += need
@@ -297,15 +273,18 @@ func decompressFromByteReader(r io.ByteReader, outLen int, opts normalizedOption
 	readCrc := binary.LittleEndian.Uint32(checksumBytes[:])
 
 	if opts.verifyChecksum {
-		if signed {
+		if opts.checksum == ChecksumSigned {
+			calcCrc := sumSigned(out)
 			// #nosec G115 -- intentional: compare stored uint32 as int32 for signed checksum
 			if calcCrc != int32(readCrc) {
 				return nil, fmt.Errorf("checksum mismatch (signed): got=0x%x expected=0x%x", uint32(calcCrc), readCrc)
 			}
 		} else {
+			// #nosec G115 -- compare unsigned checksum using its two's-complement bit pattern.
+			calcCrc := uint32(sumUnsigned(out))
 			// #nosec G115 -- intentional: compare int32 sum as uint32 for unsigned checksum
-			if uint32(calcCrc) != readCrc {
-				return nil, fmt.Errorf("checksum mismatch (unsigned): got=0x%x expected=0x%x", uint32(calcCrc), readCrc)
+			if calcCrc != readCrc {
+				return nil, fmt.Errorf("checksum mismatch (unsigned): got=0x%x expected=0x%x", calcCrc, readCrc)
 			}
 		}
 	}
@@ -457,16 +436,6 @@ func decompressFromSliceCore(src []byte, outLen, minMatch int, verifyChecksum bo
 	}
 
 	return out, inPos, binary.LittleEndian.Uint32(checksumBytes[:]), nil
-}
-
-// sumSignedI32 returns signed sum of data bytes modulo int32.
-func sumSignedI32(data []byte) int32 {
-	var s int32
-	for _, b := range data {
-		s += signedByteAsInt32(b)
-	}
-
-	return s
 }
 
 // signedByteAsInt32 converts byte to signed 8-bit value widened to int32.

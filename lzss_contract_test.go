@@ -410,6 +410,60 @@ func TestDecompressBlockChecksumModeParity(t *testing.T) {
 	}
 }
 
+// TestStreamDecoderChecksumModes covers reader and writer checksum post-passes.
+func TestStreamDecoderChecksumModes(t *testing.T) {
+	raw := bytes.Repeat([]byte{0x00, 0x7f, 0x80, 0xff}, 16_384)
+
+	for _, checksum := range []ChecksumMode{ChecksumUnsigned, ChecksumSigned} {
+		encoded, err := Compress(raw, &CompressOptions{Checksum: checksum, SearchLimit: 0})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, verify := range []bool{true, false} {
+			for _, corrupt := range []bool{true, false} {
+				name := fmt.Sprintf("mode=%d/verify=%t/corrupt=%t", checksum, verify, corrupt)
+				t.Run(name, func(t *testing.T) {
+					input := append([]byte(nil), encoded...)
+					if corrupt {
+						input[len(input)-1] ^= 0xff
+					}
+					opts := &Options{Checksum: checksum, VerifyChecksum: verify}
+
+					decoded, consumed, readerErr := DecompressFromReader(bytes.NewReader(input), len(raw), opts)
+					readerWantErr := verify && corrupt
+					if (readerErr != nil) != readerWantErr {
+						t.Fatalf("reader error = %v, wantErr %t", readerErr, readerWantErr)
+					}
+					if consumed != int64(len(input)) {
+						t.Fatalf("reader consumed=%d want=%d", consumed, len(input))
+					}
+					if readerWantErr {
+						if decoded != nil {
+							t.Fatal("reader returned output on checksum error")
+						}
+					} else if !bytes.Equal(decoded, raw) {
+						t.Fatal("reader output differs from input")
+					}
+
+					var out bytes.Buffer
+					writerConsumed, writerErr := DecompressToWriter(&out, bytes.NewReader(input), len(raw), opts)
+					writerWantErr := verify && corrupt
+					if (writerErr != nil) != writerWantErr {
+						t.Fatalf("writer error = %v, wantErr %t", writerErr, writerWantErr)
+					}
+					if writerConsumed != int64(len(input)) {
+						t.Fatalf("writer consumed=%d want=%d", writerConsumed, len(input))
+					}
+					if !bytes.Equal(out.Bytes(), raw) {
+						t.Fatal("writer output differs from input")
+					}
+				})
+			}
+		}
+	}
+}
+
 // TestDecompressBlockTruncatedChecksumConsumption preserves strict and lenient
 // consumed-byte semantics.
 func TestDecompressBlockTruncatedChecksumConsumption(t *testing.T) {

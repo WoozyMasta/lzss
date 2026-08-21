@@ -54,45 +54,33 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 	produced := 0
 	writeBuf := make([]byte, 0, streamWriteBufferSize)
 
-	var (
-		addChecksum     func(byte)
-		addChecksumSpan func([]byte)
-	)
-
-	switch {
-	case !opts.verifyChecksum:
-		addChecksum = func(byte) {}
-		addChecksumSpan = func([]byte) {}
-
-	case signed:
-		addChecksum = func(b byte) {
-			calcCrc += signedByteAsInt32(b)
-		}
-		addChecksumSpan = func(data []byte) {
-			calcCrc += sumSignedI32(data)
+	flush := func() error {
+		if len(writeBuf) == 0 {
+			return nil
 		}
 
-	default:
-		addChecksum = func(b byte) {
-			calcCrc += int32(b)
+		if opts.verifyChecksum {
+			if signed {
+				calcCrc += sumSigned(writeBuf)
+			} else {
+				calcCrc += sumUnsigned(writeBuf)
+			}
 		}
-		addChecksumSpan = func(data []byte) {
-			calcCrc += sumUnsigned(data)
-		}
+
+		err := writeFullOnce(dst, writeBuf)
+		writeBuf = writeBuf[:0]
+		return err
 	}
 
 	emitByte := func(b byte) error {
 		window[windowPos] = b
 		windowPos = (windowPos + 1) & windowMask
 		produced++
-		addChecksum(b)
 		writeBuf = append(writeBuf, b)
 		if len(writeBuf) == cap(writeBuf) {
-			if err := writeFullOnce(dst, writeBuf); err != nil {
+			if err := flush(); err != nil {
 				return err
 			}
-
-			writeBuf = writeBuf[:0]
 		}
 
 		return nil
@@ -104,26 +92,15 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 		copy(window, data[firstLen:])
 		windowPos = (windowPos + len(data)) & windowMask
 		produced += len(data)
-		addChecksumSpan(data)
 
 		if len(writeBuf)+len(data) > cap(writeBuf) {
-			if err := writeFullOnce(dst, writeBuf); err != nil {
+			if err := flush(); err != nil {
 				return err
 			}
-			writeBuf = writeBuf[:0]
 		}
+
 		writeBuf = append(writeBuf, data...)
 		return nil
-	}
-
-	flush := func() error {
-		if len(writeBuf) == 0 {
-			return nil
-		}
-
-		err := writeFullOnce(dst, writeBuf)
-		writeBuf = writeBuf[:0]
-		return err
 	}
 
 	readByte := func(eofErr error) (byte, error) {
@@ -132,7 +109,6 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 			if err == io.EOF {
 				return 0, eofErr
 			}
-
 			return 0, err
 		}
 
@@ -156,6 +132,7 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 			if err := emitSpan(literals); err != nil {
 				return err
 			}
+
 			continue
 		}
 
@@ -197,6 +174,7 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 				if err := emitSpan(match); err != nil {
 					return err
 				}
+
 				continue
 			}
 
@@ -224,6 +202,7 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 				if err := emitSpan(match); err != nil {
 					return err
 				}
+
 				continue
 			}
 
@@ -232,12 +211,12 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 				switch {
 				case produced < offset:
 					b = Filler
+
 				default:
 					index := windowPos - offset
 					if index < 0 {
 						index += WindowSize
 					}
-
 					b = window[index]
 				}
 
@@ -268,7 +247,7 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 
 	readCrc := binary.LittleEndian.Uint32(checksumBytes[:])
 	if signed {
-		// #nosec G115 -- intentional: compare stored uint32 as int32 for signed checksum
+		// #nosec G115 -- compare stored uint32 as int32 for signed checksum.
 		if calcCrc != int32(readCrc) {
 			return fmt.Errorf("checksum mismatch (signed): got=0x%x expected=0x%x", uint32(calcCrc), readCrc)
 		}
@@ -276,9 +255,12 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 		return nil
 	}
 
-	// #nosec G115 -- intentional: compare int32 sum as uint32 for unsigned checksum
-	if uint32(calcCrc) != readCrc {
-		return fmt.Errorf("checksum mismatch (unsigned): got=0x%x expected=0x%x", uint32(calcCrc), readCrc)
+	if opts.verifyChecksum {
+		// #nosec G115 -- compare unsigned checksum using its two's-complement bit pattern.
+		unsignedChecksum := uint32(calcCrc)
+		if unsignedChecksum != readCrc {
+			return fmt.Errorf("checksum mismatch (unsigned): got=0x%x expected=0x%x", unsignedChecksum, readCrc)
+		}
 	}
 
 	return nil
