@@ -177,8 +177,37 @@ func TestCompressToWriterHandlesShortReads(t *testing.T) {
 	}
 }
 
+// TestCompressToWriterLiteralOnlyMatchesSliceForShortReads checks literal-only wire compatibility.
+func TestCompressToWriterLiteralOnlyMatchesSliceForShortReads(t *testing.T) {
+	input := bytes.Repeat([]byte{0x00, 0x7f, 0x80, 0xff, 0x55, 0xaa, 0x11, 0x22, 0x33}, 17)
+
+	for _, checksum := range []ChecksumMode{ChecksumUnsigned, ChecksumSigned} {
+		opts := &CompressOptions{Checksum: checksum, SearchLimit: 0}
+		want, err := Compress(input, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, readSize := range []int{1, 3, 7, 8, 4096} {
+			t.Run(fmt.Sprintf("mode=%d/read=%d", checksum, readSize), func(t *testing.T) {
+				var got bytes.Buffer
+				consumed, written, err := CompressToWriter(&got, &maxChunkReader{data: input, size: readSize}, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if consumed != int64(len(input)) || written != int64(len(want)) {
+					t.Fatalf("counts=(%d,%d) want=(%d,%d)", consumed, written, len(input), len(want))
+				}
+				if !bytes.Equal(got.Bytes(), want) {
+					t.Fatal("stream output differs from slice literal-only output")
+				}
+			})
+		}
+	}
+}
+
 func TestCompressToWriterRejectsReaderNoProgress(t *testing.T) {
-	_, _, err := CompressToWriter(io.Discard, noProgressReader{}, nil)
+	_, _, err := CompressToWriter(io.Discard, noProgressReader{}, &CompressOptions{SearchLimit: 0})
 	if !errors.Is(err, io.ErrNoProgress) {
 		t.Fatalf("want io.ErrNoProgress, got %v", err)
 	}

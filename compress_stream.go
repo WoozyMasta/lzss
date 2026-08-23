@@ -123,6 +123,9 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 	if err != nil {
 		return 0, 0, err
 	}
+	if normalized.searchLimit <= 0 {
+		return compressLiteralsToWriter(dst, src, normalized.checksum)
+	}
 
 	minMatch := normalized.minMatchLength
 	searchLimit := normalized.searchLimit
@@ -311,6 +314,144 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 	}
 
 	return source.count, countingWriter.count, nil
+}
+
+// compressLiteralsToWriter encodes source chunks without match-finder state.
+func compressLiteralsToWriter(dst io.Writer, src io.Reader, checksumMode ChecksumMode) (int64, int64, error) {
+	inputSize := compressReadBufferSize + FlagBits - 1
+	outputSize := compressReadBufferSize + compressReadBufferSize/FlagBits + FlagBits
+	workspace := make([]byte, inputSize+outputSize)
+	input := workspace[:inputSize]
+	output := workspace[inputSize:]
+	inputCount := int64(0)
+	written := int64(0)
+	carryLen := 0
+	outputPos := 0
+	var checksum int32
+	signed := checksumMode == ChecksumSigned
+
+	write := func(data []byte) error {
+		n, err := dst.Write(data)
+		written += int64(n)
+		if err == nil && n < len(data) {
+			return io.ErrShortWrite
+		}
+
+		return err
+	}
+
+	flushOutput := func() error {
+		if outputPos == 0 {
+			return nil
+		}
+
+		if err := write(output[:outputPos]); err != nil {
+			return err
+		}
+
+		outputPos = 0
+		return nil
+	}
+
+	writeCarry := func() error {
+		if carryLen == 0 {
+			return nil
+		}
+		if len(output)-outputPos < 1+carryLen {
+			if err := flushOutput(); err != nil {
+				return err
+			}
+		}
+
+		output[outputPos] = byte((1 << carryLen) - 1)
+		outputPos++
+		copy(output[outputPos:outputPos+carryLen], input[:carryLen])
+		outputPos += carryLen
+		carryLen = 0
+		return nil
+	}
+
+	for {
+		n, readErr := src.Read(input[carryLen : carryLen+compressReadBufferSize])
+		inputCount += int64(n)
+		inputLen := carryLen + n
+		completeLen := inputLen &^ (FlagBits - 1)
+
+		if completeLen > 0 {
+			if signed {
+				checksum += sumSigned(input[:completeLen])
+			} else {
+				checksum += sumUnsigned(input[:completeLen])
+			}
+
+			for pos := 0; pos < completeLen; pos += FlagBits {
+				if len(output)-outputPos < FlagBits+1 {
+					if err := flushOutput(); err != nil {
+						return inputCount, written, err
+					}
+				}
+
+				output[outputPos] = 0xff
+				outputPos++
+				copy(output[outputPos:outputPos+FlagBits], input[pos:pos+FlagBits])
+				outputPos += FlagBits
+			}
+		}
+
+		carryLen = inputLen - completeLen
+		copy(input[:carryLen], input[completeLen:inputLen])
+
+		if readErr != nil {
+			if !errors.Is(readErr, io.EOF) {
+				if err := writeCarry(); err != nil {
+					return inputCount, written, err
+				}
+				if err := flushOutput(); err != nil {
+					return inputCount, written, err
+				}
+
+				return inputCount, written, readErr
+			}
+
+			if inputCount == 0 {
+				return 0, written, ErrEmptyInput
+			}
+
+			if carryLen > 0 {
+				if signed {
+					checksum += sumSigned(input[:carryLen])
+				} else {
+					checksum += sumUnsigned(input[:carryLen])
+				}
+			}
+
+			if err := writeCarry(); err != nil {
+				return inputCount, written, err
+			}
+			if err := flushOutput(); err != nil {
+				return inputCount, written, err
+			}
+
+			var checksumBytes [4]byte
+			binary.LittleEndian.PutUint32(checksumBytes[:], uint32(checksum)) // #nosec G115 -- store checksum bit pattern
+			if err := write(checksumBytes[:]); err != nil {
+				return inputCount, written, err
+			}
+
+			return inputCount, written, nil
+		}
+
+		if n == 0 {
+			if err := writeCarry(); err != nil {
+				return inputCount, written, err
+			}
+			if err := flushOutput(); err != nil {
+				return inputCount, written, err
+			}
+
+			return inputCount, written, io.ErrNoProgress
+		}
+	}
 }
 
 // find returns the longest indexed stream match and its backward offset.

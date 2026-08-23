@@ -90,6 +90,34 @@ func BenchmarkCompressToWriterCorpus(b *testing.B) {
 	}
 }
 
+// BenchmarkCompressToWriterLiteralsOnly measures large literal-only stream inputs.
+func BenchmarkCompressToWriterLiteralsOnly(b *testing.B) {
+	for _, size := range []int{benchmarkCorpusSize, 1 << 20} {
+		data := make([]byte, size)
+		_, _ = rand.New(rand.NewSource(int64(size))).Read(data)
+
+		for _, readSize := range []int{1, 3, 7, 8, 4096} {
+			name := strconv.Itoa(size) + "/read=" + strconv.Itoa(readSize)
+			b.Run(name, func(b *testing.B) {
+				opts := &CompressOptions{Checksum: ChecksumUnsigned, SearchLimit: 0}
+				encoded, err := Compress(data, opts)
+				if err != nil {
+					b.Fatal(err)
+				}
+				reader := &maxChunkReader{data: data, size: readSize}
+				b.ReportAllocs()
+				b.SetBytes(int64(len(data)))
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					reader.pos = 0
+					_, _, _ = CompressToWriter(io.Discard, reader, opts)
+				}
+				b.ReportMetric(compressionRatio(encoded, data), "ratio")
+			})
+		}
+	}
+}
+
 func BenchmarkCompressSearchLimit(b *testing.B) {
 	for _, corpus := range benchmarkCorpora {
 		if corpus.name != "text" && corpus.name != "incompressible" {
