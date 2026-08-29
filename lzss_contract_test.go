@@ -133,6 +133,24 @@ func TestCompressDeterministicOutput(t *testing.T) {
 	}
 }
 
+func TestCompressToWriterDeterministicOutput(t *testing.T) {
+	input := repeatPattern([]byte("ABC"), 4096)
+	opts := DefaultCompressOptions()
+
+	var first bytes.Buffer
+	if _, _, err := CompressToWriter(&first, bytes.NewReader(input), opts); err != nil {
+		t.Fatal(err)
+	}
+
+	var second bytes.Buffer
+	if _, _, err := CompressToWriter(&second, bytes.NewReader(input), opts); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(first.Bytes(), second.Bytes()) {
+		t.Fatal("stream compressed output differs between identical calls")
+	}
+}
+
 func TestCompressToWriterMatchesCompress(t *testing.T) {
 	for _, corpus := range benchmarkCorpora {
 		for _, minMatch := range []int{MinMatch2, MinMatchDefault} {
@@ -328,39 +346,25 @@ func compressedOffsets(encoded []byte, outLen int) []int {
 	return offsets
 }
 
-func TestCompressAvoidsOverlapBackrefs(t *testing.T) {
+func TestCompressUsesOverlapBackrefs(t *testing.T) {
 	input := bytes.Repeat([]byte("A"), 4096)
 	encoded, err := Compress(input, DefaultCompressOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	inPos := 0
-	produced := 0
-	for produced < len(input) {
-		flags := encoded[inPos]
-		inPos++
-		for bit := range FlagBits {
-			if produced >= len(input) {
-				break
-			}
-			if (flags>>bit)&1 == 1 {
-				inPos++
-				produced++
-				continue
-			}
-
-			lo := int(encoded[inPos])
-			hi := int(encoded[inPos+1])
-			inPos += 2
-			offset := lo + ((hi & 0xf0) << 4)
-			length := (hi & 0x0f) + MinMatchDefault
-			if offset < length {
-				t.Fatalf("overlap backref generated: offset=%d length=%d", offset, length)
-			}
-			produced += length
+	producedOverlap := false
+	for _, offset := range compressedOffsets(encoded, len(input)) {
+		if offset < MinMatchDefault {
+			producedOverlap = true
+			break
 		}
 	}
+	if !producedOverlap {
+		t.Fatal("compressor did not generate an overlapping back-reference")
+	}
+
+	assertDecodePathsEqual(t, input, encoded, DefaultOptions())
 }
 
 func TestMatchFinderInputLimit(t *testing.T) {

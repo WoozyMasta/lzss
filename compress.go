@@ -179,7 +179,7 @@ func (finder *matchFinder) find(src []byte, pos, limit, minMatch int) (int, int)
 		if offset > limit {
 			break
 		}
-		candidateMaxLen := min(maxLen, offset)
+		candidateMaxLen := maxLen
 		if candidateMaxLen <= bestLen {
 			candidate = int(finder.chain[candidate&windowMask]) - 1
 			continue

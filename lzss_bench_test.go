@@ -42,9 +42,32 @@ func newBenchmarkCorpora() []benchmarkCorpus {
 	return []benchmarkCorpus{
 		{name: "text", data: bytes.Repeat([]byte("Lorem ipsum dolor sit amet, consectetur adipiscing elit. "), 1150)[:benchmarkCorpusSize]},
 		{name: "repetitive", data: bytes.Repeat([]byte("A"), benchmarkCorpusSize)},
+		{name: "periodic-ab", data: repeatPattern([]byte("AB"), benchmarkCorpusSize)},
+		{name: "periodic-abc", data: repeatPattern([]byte("ABC"), benchmarkCorpusSize)},
+		{name: "short-runs", data: makeShortRuns(benchmarkCorpusSize)},
 		{name: "incompressible", data: incompressible},
 		{name: "long-distance", data: longDistance[:benchmarkCorpusSize]},
 	}
+}
+
+// repeatPattern fills a buffer with a repeated byte pattern.
+func repeatPattern(pattern []byte, length int) []byte {
+	data := make([]byte, length)
+	for index := range data {
+		data[index] = pattern[index%len(pattern)]
+	}
+
+	return data
+}
+
+// makeShortRuns builds a deterministic input with frequent short repeated runs.
+func makeShortRuns(length int) []byte {
+	data := make([]byte, length)
+	for index := range data {
+		data[index] = byte((index / 4) % 16)
+	}
+
+	return data
 }
 
 func BenchmarkCompressCorpus(b *testing.B) {

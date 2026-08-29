@@ -146,13 +146,14 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 		buf:  make([]byte, compressReadBufferSize),
 	}
 	countingWriter := &countingWriter{base: dst}
-	lookahead := make([]byte, 0, MaxMatch)
+	lookaheadSize := MaxMatch + minMatch - 1
+	lookahead := make([]byte, 0, lookaheadSize)
 	var sourceErr error
 	var streamPos int64
 
 	// fillLookahead reads until window reaches MaxMatch or source EOF.
 	fillLookahead := func() error {
-		for len(lookahead) < MaxMatch && sourceErr == nil {
+		for len(lookahead) < lookaheadSize && sourceErr == nil {
 			oldLen := len(lookahead)
 			lookahead = lookahead[:cap(lookahead)]
 			n, readErr := source.read(lookahead[oldLen:])
@@ -479,14 +480,15 @@ func (finder *streamMatchFinder) find(
 			break
 		}
 		offset := int(distance)
-		candidateMaxLen := min(maxLen, offset)
+		candidateMaxLen := maxLen
 		if candidateMaxLen <= bestLen {
 			candidate = finder.chain[int(candidate)&windowMask] - 1
 			continue
 		}
 
-		if bestLen == 0 || history[(historyPos-offset+bestLen)&windowMask] == lookahead[bestLen] {
-			length := streamMatchLength(history, (historyPos-offset)&windowMask, lookahead, candidateMaxLen)
+		historyStart := (historyPos - offset) & windowMask
+		if history[historyStart] == lookahead[0] {
+			length := streamOverlapMatchLength(history, historyStart, offset, lookahead, candidateMaxLen)
 			if length > bestLen {
 				bestLen = length
 				bestOff = offset
@@ -500,6 +502,27 @@ func (finder *streamMatchFinder) find(
 	}
 
 	return bestLen, bestOff
+}
+
+// streamOverlapMatchLength compares a stream match with decoder self-copy semantics.
+func streamOverlapMatchLength(history []byte, historyStart, offset int, lookahead []byte, maxLen int) int {
+	length := 0
+	for length < maxLen {
+		var expected byte
+		if length < offset {
+			expected = history[(historyStart+length)&windowMask]
+		} else {
+			expected = lookahead[length-offset]
+		}
+
+		if expected != lookahead[length] {
+			break
+		}
+
+		length++
+	}
+
+	return length
 }
 
 // insertRange indexes consecutive stream positions consumed by one token.
@@ -518,17 +541,6 @@ func (finder *streamMatchFinder) insert(prefix []byte, pos int64, minMatch int) 
 	hash := matchHashPrefix(prefix, minMatch)
 	finder.chain[int(pos)&windowMask] = finder.head[hash]
 	finder.head[hash] = pos + 1
-}
-
-// streamMatchLength returns the common prefix length for stream history and lookahead.
-func streamMatchLength(history []byte, historyStart int, lookahead []byte, maxLen int) int {
-	firstLen := min(maxLen, len(history)-historyStart)
-	length := matchLength(history[historyStart:], lookahead, firstLen)
-	if length < firstLen || length == maxLen {
-		return length
-	}
-
-	return length + matchLength(history, lookahead[length:], maxLen-length)
 }
 
 // writeFullOnce writes p without retrying and rejects a short nil-error write.
