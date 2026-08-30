@@ -90,6 +90,68 @@ func BenchmarkCompressCorpus(b *testing.B) {
 	}
 }
 
+func BenchmarkCompressMatchLengthCorpora(b *testing.B) {
+	for _, corpus := range benchmarkCorpora {
+		if corpus.name != "text" && corpus.name != "repetitive" && corpus.name != "incompressible" && corpus.name != "long-distance" {
+			continue
+		}
+
+		for _, minMatch := range []int{MinMatch2, MinMatchDefault} {
+			opts := &CompressOptions{
+				Checksum:       ChecksumUnsigned,
+				SearchLimit:    2048,
+				MinMatchLength: minMatch,
+			}
+			b.Run(corpus.name+"/min-match="+strconv.Itoa(minMatch), func(b *testing.B) {
+				benchmarkCompressInput(b, corpus.data, opts)
+			})
+		}
+	}
+}
+
+func BenchmarkHashAdversarial(b *testing.B) {
+	data := newHashAdversarialCorpus(benchmarkCorpusSize)
+	for _, minMatch := range []int{MinMatch2, MinMatchDefault} {
+		opts := &CompressOptions{
+			Checksum:       ChecksumUnsigned,
+			SearchLimit:    2048,
+			MinMatchLength: minMatch,
+		}
+		b.Run("min-match="+strconv.Itoa(minMatch), func(b *testing.B) {
+			benchmarkCompressInput(b, data, opts)
+		})
+	}
+}
+
+// benchmarkCompressInput measures slice compression with a fixed option set.
+func benchmarkCompressInput(b *testing.B, data []byte, opts *CompressOptions) {
+	b.Helper()
+	encoded, err := Compress(data, opts)
+	if err != nil {
+		b.Fatal(err)
+	}
+
+	b.ReportAllocs()
+	b.SetBytes(int64(len(data)))
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_, _ = Compress(data, opts)
+	}
+	b.ReportMetric(compressionRatio(encoded, data), "ratio")
+}
+
+// newHashAdversarialCorpus creates colliding two-byte prefixes with varied high nibbles.
+func newHashAdversarialCorpus(length int) []byte {
+	data := make([]byte, length)
+	values := rand.New(rand.NewSource(17))
+	for index := 0; index+1 < len(data); index += 2 {
+		data[index] = byte(values.Intn(16) << 4)
+		data[index+1] = 0x55
+	}
+
+	return data
+}
+
 func BenchmarkCompressToWriterCorpus(b *testing.B) {
 	for _, corpus := range benchmarkCorpora {
 		b.Run(corpus.name, func(b *testing.B) {

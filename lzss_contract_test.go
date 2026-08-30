@@ -376,6 +376,24 @@ func TestMatchFinderInputLimit(t *testing.T) {
 	}
 }
 
+func TestMatchLengthHybridBoundaries(t *testing.T) {
+	const maxLen = MaxMatch
+	left := bytes.Repeat([]byte{0x5a}, maxLen)
+
+	for limit := 0; limit <= maxLen; limit++ {
+		for common := 0; common <= limit; common++ {
+			right := bytes.Clone(left)
+			if common < limit {
+				right[common] ^= 0xff
+			}
+
+			if got := matchLength(left, right, limit); got != common {
+				t.Fatalf("limit=%d common=%d: matchLength=%d", limit, common, got)
+			}
+		}
+	}
+}
+
 func TestDecompressBlockLenientModesIgnoreChecksum(t *testing.T) {
 	raw := bytes.Repeat([]byte{0x00, 0x7f, 0x80, 0xff}, 128)
 

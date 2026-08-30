@@ -7,6 +7,7 @@ package lzss
 import (
 	"encoding/binary"
 	"math"
+	"math/bits"
 )
 
 const (
@@ -236,10 +237,27 @@ func matchHashPrefix(prefix []byte, minMatch int) int {
 
 // matchLength returns the common prefix length capped at maxLen.
 func matchLength(left, right []byte, maxLen int) int {
-	length := 0
+	prefixLen := min(maxLen, 3)
+	for length := range prefixLen {
+		if left[length] != right[length] {
+			return length
+		}
+	}
+
+	length := prefixLen
+	for length+8 <= maxLen {
+		difference := binary.LittleEndian.Uint64(left[length:length+8]) ^ binary.LittleEndian.Uint64(right[length:length+8])
+		if difference != 0 {
+			return length + bits.TrailingZeros64(difference)/8
+		}
+
+		length += 8
+	}
+
 	for length < maxLen && left[length] == right[length] {
 		length++
 	}
+
 	return length
 }
 
