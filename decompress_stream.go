@@ -49,58 +49,51 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 
 	signed := opts.checksum == ChecksumSigned
 	var calcCrc int32
-	window := make([]byte, WindowSize)
-	windowPos := 0
 	produced := 0
-	writeBuf := make([]byte, 0, streamWriteBufferSize)
+	outputBuf := make([]byte, 0, WindowSize+streamWriteBufferSize+MaxMatch)
 
-	flush := func() error {
-		if len(writeBuf) == 0 {
+	flush := func(n int) error {
+		if n == 0 {
 			return nil
 		}
 
+		chunk := outputBuf[:n]
 		if opts.verifyChecksum {
 			if signed {
-				calcCrc += sumSigned(writeBuf)
+				calcCrc += sumSigned(chunk)
 			} else {
-				calcCrc += sumUnsigned(writeBuf)
+				calcCrc += sumUnsigned(chunk)
 			}
 		}
 
-		err := writeFullOnce(dst, writeBuf)
-		writeBuf = writeBuf[:0]
-		return err
+		return writeFullOnce(dst, chunk)
+	}
+
+	flushReady := func() error {
+		if len(outputBuf) < WindowSize+streamWriteBufferSize {
+			return nil
+		}
+
+		flushLen := len(outputBuf) - WindowSize
+		if err := flush(flushLen); err != nil {
+			return err
+		}
+
+		copy(outputBuf, outputBuf[flushLen:])
+		outputBuf = outputBuf[:WindowSize]
+		return nil
 	}
 
 	emitByte := func(b byte) error {
-		window[windowPos] = b
-		windowPos = (windowPos + 1) & windowMask
+		outputBuf = append(outputBuf, b)
 		produced++
-		writeBuf = append(writeBuf, b)
-		if len(writeBuf) == cap(writeBuf) {
-			if err := flush(); err != nil {
-				return err
-			}
-		}
-
-		return nil
+		return flushReady()
 	}
 
 	emitSpan := func(data []byte) error {
-		firstLen := min(len(data), WindowSize-windowPos)
-		copy(window[windowPos:], data[:firstLen])
-		copy(window, data[firstLen:])
-		windowPos = (windowPos + len(data)) & windowMask
+		outputBuf = append(outputBuf, data...)
 		produced += len(data)
-
-		if len(writeBuf)+len(data) > cap(writeBuf) {
-			if err := flush(); err != nil {
-				return err
-			}
-		}
-
-		writeBuf = append(writeBuf, data...)
-		return nil
+		return flushReady()
 	}
 
 	readByte := func(eofErr error) (byte, error) {
@@ -195,10 +188,8 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 			match = match[:need]
 
 			if offset >= need {
-				sourcePos := (windowPos - offset) & windowMask
-				firstLen := min(need, WindowSize-sourcePos)
-				copy(match, window[sourcePos:sourcePos+firstLen])
-				copy(match[firstLen:], window[:need-firstLen])
+				sourcePos := len(outputBuf) - offset
+				copy(match, outputBuf[sourcePos:sourcePos+need])
 				if err := emitSpan(match); err != nil {
 					return err
 				}
@@ -213,11 +204,7 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 					b = Filler
 
 				default:
-					index := windowPos - offset
-					if index < 0 {
-						index += WindowSize
-					}
-					b = window[index]
+					b = outputBuf[len(outputBuf)-offset]
 				}
 
 				if err := emitByte(b); err != nil {
@@ -237,7 +224,7 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 		checksumBytes[i] = b
 	}
 
-	if err := flush(); err != nil {
+	if err := flush(len(outputBuf)); err != nil {
 		return err
 	}
 

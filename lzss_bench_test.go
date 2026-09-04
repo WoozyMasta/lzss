@@ -387,6 +387,25 @@ func BenchmarkDecompressOverlapBackref(b *testing.B) {
 			_, _ = DecompressToWriter(io.Discard, reader, benchmarkCorpusSize, opts)
 		}
 	})
+
+	wrapRaw, wrapEncoded := makeWindowWrapBackrefBlock(benchmarkCorpusSize)
+	decoded, _, err := DecompressBlock(wrapEncoded, len(wrapRaw), opts)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if !bytes.Equal(decoded, wrapRaw) {
+		b.Fatal("window-wrap benchmark block decoded incorrectly")
+	}
+
+	b.Run("window-wrap/writer", func(b *testing.B) {
+		reader := bytes.NewReader(wrapEncoded)
+		b.ReportAllocs()
+		b.SetBytes(int64(len(wrapRaw)))
+		for i := 0; i < b.N; i++ {
+			reader.Reset(wrapEncoded)
+			_, _ = DecompressToWriter(io.Discard, reader, len(wrapRaw), opts)
+		}
+	})
 }
 
 // benchmarkEncodeOptions avoids expensive match search when preparing literal-heavy decode input.
@@ -434,4 +453,31 @@ func makeOverlapBackrefBlock(outLen int) []byte {
 	var checksum [4]byte
 	binary.LittleEndian.PutUint32(checksum[:], uint32(literal)*uint32(outLen))
 	return append(out, checksum[:]...)
+}
+
+// makeWindowWrapBackrefBlock builds repeated distance-8 matches across the history ring boundary.
+func makeWindowWrapBackrefBlock(outLen int) ([]byte, []byte) {
+	raw := repeatPattern([]byte("ABCDEFGH"), outLen)
+	payload := make([]byte, 0, outLen)
+	produced := 0
+	for produced < outLen {
+		flagPos := len(payload)
+		payload = append(payload, 0)
+		var flags byte
+
+		for bit := 0; bit < FlagBits && produced < outLen; bit++ {
+			if produced < WindowSize {
+				flags |= 1 << bit
+				payload = append(payload, raw[produced])
+				produced++
+				continue
+			}
+
+			payload = append(payload, 8, MaxMatch-MinMatchDefault)
+			produced += MaxMatch
+		}
+		payload[flagPos] = flags
+	}
+
+	return raw, appendChecksum(payload, raw, ChecksumUnsigned)
 }
