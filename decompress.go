@@ -50,6 +50,23 @@ func DecompressBlock(src []byte, outLen int, opts *Options) ([]byte, int, error)
 	return decompressFromSlice(src, outLen, normalized)
 }
 
+// DecompressInto decodes one block into dst and returns the number of consumed source bytes.
+// The destination length is the expected output length.
+// Trailing bytes after the block are left unconsumed.
+// The source and destination must not overlap.
+func DecompressInto(dst, src []byte, opts *Options) (int, error) {
+	if len(src) < 4 {
+		return 0, ErrInputTooShort
+	}
+
+	normalized, err := normalizeOptions(opts)
+	if err != nil {
+		return 0, err
+	}
+
+	return decompressInto(dst, src, normalized)
+}
+
 // DecompressFromReader decompresses one LZSS block from r and returns consumed bytes.
 // Decoding stops exactly after outLen output bytes and trailing 4-byte checksum are read.
 func DecompressFromReader(r io.Reader, outLen int, opts *Options) ([]byte, int64, error) {
@@ -298,42 +315,53 @@ func decompressFromSlice(src []byte, outLen int, opts normalizedOptions) ([]byte
 		return nil, 0, ErrNegativeOutLen
 	}
 
-	out, consumed, storedChecksum, err := decompressFromSliceCore(src, outLen, opts.minMatchLength, opts.verifyChecksum)
+	out := make([]byte, outLen)
+	consumed, err := decompressInto(out, src, opts)
 	if err != nil {
 		return nil, consumed, err
-	}
-
-	if !opts.verifyChecksum {
-		return out, consumed, nil
-	}
-
-	if opts.checksum == ChecksumSigned {
-		calcChecksum := sumSigned(out)
-		// #nosec G115 -- stored checksum is the signed sum's two's-complement bit pattern.
-		if calcChecksum != int32(storedChecksum) {
-			return nil, consumed, fmt.Errorf("checksum mismatch (signed): got=0x%x expected=0x%x", uint32(calcChecksum), storedChecksum)
-		}
-	} else {
-		// #nosec G115 -- compare the unsigned sum's two's-complement bit pattern.
-		calcChecksum := uint32(sumUnsigned(out))
-		if calcChecksum != storedChecksum {
-			return nil, consumed, fmt.Errorf("checksum mismatch (unsigned): got=0x%x expected=0x%x", calcChecksum, storedChecksum)
-		}
 	}
 
 	return out, consumed, nil
 }
 
+// decompressInto decodes one block into dst using already validated options.
+func decompressInto(dst, src []byte, opts normalizedOptions) (int, error) {
+	consumed, storedChecksum, err := decompressFromSliceCore(dst, src, opts.minMatchLength, opts.verifyChecksum)
+	if err != nil {
+		return consumed, err
+	}
+
+	if !opts.verifyChecksum {
+		return consumed, nil
+	}
+
+	if opts.checksum == ChecksumSigned {
+		calcChecksum := sumSigned(dst)
+		// #nosec G115 -- stored checksum is the signed sum's two's-complement bit pattern.
+		if calcChecksum != int32(storedChecksum) {
+			return consumed, fmt.Errorf("checksum mismatch (signed): got=0x%x expected=0x%x", uint32(calcChecksum), storedChecksum)
+		}
+	} else {
+		// #nosec G115 -- compare the unsigned sum's two's-complement bit pattern.
+		calcChecksum := uint32(sumUnsigned(dst))
+		if calcChecksum != storedChecksum {
+			return consumed, fmt.Errorf("checksum mismatch (unsigned): got=0x%x expected=0x%x", calcChecksum, storedChecksum)
+		}
+	}
+
+	return consumed, nil
+}
+
 // decompressFromSliceCore decodes one block without checksum arithmetic and
 // returns the stored checksum and consumed-byte count.
-func decompressFromSliceCore(src []byte, outLen, minMatch int, verifyChecksum bool) ([]byte, int, uint32, error) {
-	out := make([]byte, outLen)
+func decompressFromSliceCore(out, src []byte, minMatch int, verifyChecksum bool) (int, uint32, error) {
+	outLen := len(out)
 	inPos := 0
 	pos := 0
 
 	for pos < outLen {
 		if inPos >= len(src) {
-			return nil, inPos, 0, ErrUnexpectedEOF
+			return inPos, 0, ErrUnexpectedEOF
 		}
 
 		flagByte := src[inPos]
@@ -341,7 +369,7 @@ func decompressFromSliceCore(src []byte, outLen, minMatch int, verifyChecksum bo
 
 		if flagByte == 0xff && outLen-pos >= FlagBits {
 			if len(src)-inPos < FlagBits {
-				return nil, inPos, 0, ErrUnexpectedEOFBit
+				return inPos, 0, ErrUnexpectedEOFBit
 			}
 
 			literals := src[inPos : inPos+FlagBits]
@@ -358,7 +386,7 @@ func decompressFromSliceCore(src []byte, outLen, minMatch int, verifyChecksum bo
 
 			if (flagByte>>bit)&1 == 1 {
 				if inPos >= len(src) {
-					return nil, inPos, 0, ErrUnexpectedEOFBit
+					return inPos, 0, ErrUnexpectedEOFBit
 				}
 
 				out[pos] = src[inPos]
@@ -368,7 +396,7 @@ func decompressFromSliceCore(src []byte, outLen, minMatch int, verifyChecksum bo
 			}
 
 			if inPos+2 > len(src) {
-				return nil, inPos, 0, ErrUnexpectedEOFBit
+				return inPos, 0, ErrUnexpectedEOFBit
 			}
 
 			lo := int(src[inPos])
@@ -419,7 +447,7 @@ func decompressFromSliceCore(src []byte, outLen, minMatch int, verifyChecksum bo
 		// Strict mode historically consumed available checksum bytes before reporting truncation.
 		for i := range checksumBytes {
 			if inPos >= len(src) {
-				return nil, inPos, 0, ErrInputTooShort
+				return inPos, 0, ErrInputTooShort
 			}
 
 			checksumBytes[i] = src[inPos]
@@ -428,14 +456,14 @@ func decompressFromSliceCore(src []byte, outLen, minMatch int, verifyChecksum bo
 	} else {
 		// Lenient mode checks the full trailer before consuming any bytes.
 		if len(src)-inPos < len(checksumBytes) {
-			return nil, inPos, 0, ErrInputTooShort
+			return inPos, 0, ErrInputTooShort
 		}
 
 		copy(checksumBytes[:], src[inPos:inPos+len(checksumBytes)])
 		inPos += len(checksumBytes)
 	}
 
-	return out, inPos, binary.LittleEndian.Uint32(checksumBytes[:]), nil
+	return inPos, binary.LittleEndian.Uint32(checksumBytes[:]), nil
 }
 
 // signedByteAsInt32 converts byte to signed 8-bit value widened to int32.

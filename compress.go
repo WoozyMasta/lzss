@@ -45,12 +45,25 @@ func DefaultCompressOptions() *CompressOptions {
 
 // Compress compresses src. Options nil means DefaultCompressOptions().
 func Compress(src []byte, opts *CompressOptions) ([]byte, error) {
+	return AppendCompress(nil, src, opts)
+}
+
+// AppendCompress appends the compressed src to dst.
+// Options nil means DefaultCompressOptions().
+// The src bytes must not overlap dst's backing array.
+// On validation errors, dst is returned unchanged.
+func AppendCompress(dst, src []byte, opts *CompressOptions) ([]byte, error) {
 	normalized, err := normalizeCompressOptions(opts)
 	if err != nil {
-		return nil, err
+		return dst, err
 	}
 	if len(src) == 0 {
-		return nil, ErrEmptyInput
+		return dst, ErrEmptyInput
+	}
+
+	limit := normalized.searchLimit
+	if limit > 0 && matchFinderInputTooLarge(len(src)) {
+		return dst, ErrInputTooLarge
 	}
 
 	signed := normalized.checksum == ChecksumSigned
@@ -63,7 +76,12 @@ func Compress(src []byte, opts *CompressOptions) ([]byte, error) {
 
 	// Pre-allocate: worst case is all literals + flag bytes + 4 crc; slight overestimate.
 	bufCap := len(src) + (len(src)+7)/8 + 4 + 64
-	out := make([]byte, 0, bufCap)
+	if cap(dst)-len(dst) < bufCap {
+		grown := make([]byte, len(dst), len(dst)+bufCap)
+		copy(grown, dst)
+		dst = grown
+	}
+	out := dst
 
 	var flagByte byte
 	bitCount := 0
@@ -85,7 +103,6 @@ func Compress(src []byte, opts *CompressOptions) ([]byte, error) {
 	minMatch := normalized.minMatchLength
 
 	// If search limit is 0, we don't need to search for matches.
-	limit := normalized.searchLimit
 	if limit <= 0 {
 		// Fast path for literals only (no match search window needed).
 		for i := range src {
@@ -110,10 +127,6 @@ func Compress(src []byte, opts *CompressOptions) ([]byte, error) {
 		out = append(out, buf...)
 
 		return out, nil
-	}
-
-	if matchFinderInputTooLarge(len(src)) {
-		return nil, ErrInputTooLarge
 	}
 
 	finder := new(matchFinder)

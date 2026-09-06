@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning][].
 
 ## Unreleased
 
+### Added
+
+* Add `AppendCompress` and `DecompressInto` for reusing caller-owned buffers.
+
 ### Fixed
 
 * Reject invalid checksum modes and match lengths before encoding or decoding.
