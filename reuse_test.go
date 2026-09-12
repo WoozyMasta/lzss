@@ -7,7 +7,6 @@ package lzss
 import (
 	"bytes"
 	"errors"
-	"math/rand"
 	"testing"
 )
 
@@ -112,24 +111,14 @@ func TestDecompressIntoChecksumError(t *testing.T) {
 
 func BenchmarkRepeatedBufferReuse(b *testing.B) {
 	for _, size := range []int{64, 4 << 10, 64 << 10} {
-		for _, compressible := range []bool{true, false} {
-			name := "incompressible"
-			src := make([]byte, size)
-			if compressible {
-				name = "compressible"
-				for index := range src {
-					src[index] = "abcdefg"[index%7]
-				}
-			} else {
-				_, _ = rand.New(rand.NewSource(1)).Read(src)
-			}
+		src := benchmarkCorpora[0].data[:size]
+		encoded, err := Compress(src, nil)
+		if err != nil {
+			b.Fatal(err)
+		}
 
-			encoded, err := Compress(src, nil)
-			if err != nil {
-				b.Fatal(err)
-			}
-
-			b.Run(name+"/"+reusableBufferSizeName(size)+"/compress-allocated", func(b *testing.B) {
+		if size < benchmarkCorpusSize {
+			b.Run(reusableBufferSizeName(size)+"/compress-allocated", func(b *testing.B) {
 				b.ReportAllocs()
 				b.SetBytes(int64(size))
 				b.ResetTimer()
@@ -137,19 +126,21 @@ func BenchmarkRepeatedBufferReuse(b *testing.B) {
 					_, _ = Compress(src, nil)
 				}
 			})
-			b.Run(name+"/"+reusableBufferSizeName(size)+"/compress-reused", func(b *testing.B) {
-				buf := make([]byte, 0, size+(size+7)/8+68)
-				b.ReportAllocs()
-				b.SetBytes(int64(size))
-				b.ResetTimer()
-				for range b.N {
-					buf = buf[:0]
-					buf, _ = AppendCompress(buf, src, nil)
-				}
-				b.ReportMetric(float64(len(encoded)), "encoded-B")
-				b.ReportMetric(float64(cap(buf)), "retained-B")
-			})
-			b.Run(name+"/"+reusableBufferSizeName(size)+"/decompress-allocated", func(b *testing.B) {
+		}
+		b.Run(reusableBufferSizeName(size)+"/compress-reused", func(b *testing.B) {
+			buf := make([]byte, 0, size+(size+7)/8+68)
+			b.ReportAllocs()
+			b.SetBytes(int64(size))
+			b.ResetTimer()
+			for range b.N {
+				buf = buf[:0]
+				buf, _ = AppendCompress(buf, src, nil)
+			}
+			b.ReportMetric(float64(len(encoded)), "encoded-B")
+			b.ReportMetric(float64(cap(buf)), "retained-B")
+		})
+		if size < benchmarkCorpusSize {
+			b.Run(reusableBufferSizeName(size)+"/decompress-allocated", func(b *testing.B) {
 				b.ReportAllocs()
 				b.SetBytes(int64(size))
 				b.ResetTimer()
@@ -157,16 +148,16 @@ func BenchmarkRepeatedBufferReuse(b *testing.B) {
 					_, _ = Decompress(encoded, size, nil)
 				}
 			})
-			b.Run(name+"/"+reusableBufferSizeName(size)+"/decompress-reused", func(b *testing.B) {
-				buf := make([]byte, size)
-				b.ReportAllocs()
-				b.SetBytes(int64(size))
-				b.ResetTimer()
-				for range b.N {
-					_, _ = DecompressInto(buf, encoded, nil)
-				}
-			})
 		}
+		b.Run(reusableBufferSizeName(size)+"/decompress-reused", func(b *testing.B) {
+			buf := make([]byte, size)
+			b.ReportAllocs()
+			b.SetBytes(int64(size))
+			b.ResetTimer()
+			for range b.N {
+				_, _ = DecompressInto(buf, encoded, nil)
+			}
+		})
 	}
 }
 
