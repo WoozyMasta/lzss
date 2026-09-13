@@ -77,6 +77,43 @@ func TestDecompressToWriterRejectsReaderNoProgress(t *testing.T) {
 	}
 }
 
+func TestDecompressToWriterSectionReader(t *testing.T) {
+	want := bytes.Repeat([]byte("section reader payload "), 64)
+	encoded, err := Compress(want, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := io.NewSectionReader(bytes.NewReader(encoded), 0, int64(len(encoded)))
+	var output bytes.Buffer
+
+	consumed, err := DecompressToWriter(&output, source, len(want), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if consumed != int64(len(encoded)) || !bytes.Equal(output.Bytes(), want) {
+		t.Fatalf("consumed=%d encoded=%d outputMatches=%t", consumed, len(encoded), bytes.Equal(output.Bytes(), want))
+	}
+}
+
+func TestDecompressToWriterPropagatesReaderErrorAfterBufferedBytes(t *testing.T) {
+	wantErr := errors.New("read failed")
+	input := []byte("payload before a reader error")
+	encoded, err := Compress(input, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	truncated := encoded[:len(encoded)-1]
+	source := &dataAndErrorReader{data: truncated, err: wantErr}
+
+	consumed, err := DecompressToWriter(io.Discard, source, len(input), nil)
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("error = %v, want %v", err, wantErr)
+	}
+	if consumed != int64(len(truncated)) {
+		t.Fatalf("consumed=%d want=%d", consumed, len(truncated))
+	}
+}
+
 // dataAndErrorReader returns its bytes and terminal error in the same Read call.
 type dataAndErrorReader struct {
 	data []byte

@@ -5,7 +5,6 @@
 package lzss
 
 import (
-	"bufio"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -154,18 +153,16 @@ func newCountingByteReader(r io.Reader) (*countingByteReader, error) {
 
 	var (
 		byteReader io.ByteReader
-		reader     io.Reader
+		reader     = r
+		input      []byte
 	)
 	if existing, ok := r.(io.ByteReader); ok {
 		byteReader = existing
-		reader = r
 	} else {
-		buffered := bufio.NewReader(r)
-		byteReader = buffered
-		reader = buffered
+		input = make([]byte, countingByteReaderBufferSize)
 	}
 
-	return &countingByteReader{base: byteReader, baseReader: reader}, nil
+	return &countingByteReader{base: byteReader, baseReader: reader, input: input}, nil
 }
 
 // decompressFromByteReader decompresses from a byte reader.

@@ -218,6 +218,23 @@ func BenchmarkDecompressToWriterCorpus(b *testing.B) {
 	})
 }
 
+func BenchmarkDecompressToWriterSectionReader(b *testing.B) {
+	corpus := benchmarkCorpora[6]
+	encoded, err := Compress(corpus.data, benchmarkEncodeOptions(corpus.name))
+	if err != nil {
+		b.Fatal(err)
+	}
+	opts := DefaultOptions()
+	b.ReportAllocs()
+	b.SetBytes(int64(len(corpus.data)))
+	b.ResetTimer()
+
+	for i := 0; i < b.N; i++ {
+		reader := io.NewSectionReader(bytes.NewReader(encoded), 0, int64(len(encoded)))
+		_, _ = DecompressToWriter(io.Discard, reader, len(corpus.data), opts)
+	}
+}
+
 // benchmarkReaderDecode runs reader-based decode implementations over all corpora.
 func benchmarkReaderDecode(b *testing.B, decode func([]byte, int, *Options)) {
 	b.Helper()
