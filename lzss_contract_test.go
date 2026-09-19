@@ -5,6 +5,7 @@
 package lzss
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/binary"
 	"errors"
@@ -604,7 +605,7 @@ func TestDecompressToWriterHandlesShortReads(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	consumed, err := DecompressToWriter(&out, &maxChunkReader{data: encoded, size: 1}, len(raw), nil)
+	consumed, err := DecompressToWriter(&out, bufio.NewReader(&maxChunkReader{data: encoded, size: 1}), len(raw), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

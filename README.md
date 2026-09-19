@@ -32,6 +32,8 @@ func roundTrip(src []byte) ([]byte, error) {
 
 For bounded-memory stream processing,
 use `CompressToWriter` and `DecompressToWriter`.  
+Reader-based decoders require `io.ByteReader`;
+wrap other sources in `bufio.Reader` and reuse it across adjacent blocks.
 For repeated blocks,
 `AppendCompress` and `DecompressInto` let callers reuse output buffers.
 

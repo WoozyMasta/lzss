@@ -68,7 +68,8 @@ func DecompressInto(dst, src []byte, opts *Options) (int, error) {
 
 // DecompressFromReader decompresses one LZSS block from r and returns consumed bytes.
 // Decoding stops exactly after outLen output bytes and trailing 4-byte checksum are read.
-func DecompressFromReader(r io.Reader, outLen int, opts *Options) ([]byte, int64, error) {
+// Wrap ordinary readers in a buffered reader to control read-ahead.
+func DecompressFromReader(r ByteReader, outLen int, opts *Options) ([]byte, int64, error) {
 	countingReader, err := newCountingByteReader(r)
 	if err != nil {
 		return nil, 0, err
@@ -88,7 +89,8 @@ func DecompressFromReader(r io.Reader, outLen int, opts *Options) ([]byte, int64
 
 // DecompressNFromReader decompresses N LZSS blocks from r with expected output lengths.
 // It returns decompressed blocks and total consumed byte count across all blocks.
-func DecompressNFromReader(r io.Reader, outLens []int, opts *Options) ([][]byte, int64, error) {
+// Wrap ordinary readers in a buffered reader to control read-ahead.
+func DecompressNFromReader(r ByteReader, outLens []int, opts *Options) ([][]byte, int64, error) {
 	countingReader, err := newCountingByteReader(r)
 	if err != nil {
 		return nil, 0, err
@@ -113,7 +115,8 @@ func DecompressNFromReader(r io.Reader, outLens []int, opts *Options) ([][]byte,
 
 // DecompressUntilEOF decompresses blocks from r while nextOutLen returns (outLen, true).
 // nextOutLen must provide expected unpacked size for each next block.
-func DecompressUntilEOF(r io.Reader, nextOutLen func() (int, bool), opts *Options) ([][]byte, int64, error) {
+// Wrap ordinary readers in a buffered reader to control read-ahead.
+func DecompressUntilEOF(r ByteReader, nextOutLen func() (int, bool), opts *Options) ([][]byte, int64, error) {
 	if nextOutLen == nil {
 		return nil, 0, ErrNilOutLenProvider
 	}
@@ -145,24 +148,13 @@ func DecompressUntilEOF(r io.Reader, nextOutLen func() (int, bool), opts *Option
 	return blocks, countingReader.count, nil
 }
 
-// newCountingByteReader wraps r as an io.ByteReader and tracks consumed bytes.
-func newCountingByteReader(r io.Reader) (*countingByteReader, error) {
+// newCountingByteReader tracks bytes consumed from an explicit byte reader.
+func newCountingByteReader(r ByteReader) (*countingByteReader, error) {
 	if r == nil {
 		return nil, ErrNilReader
 	}
 
-	var (
-		byteReader io.ByteReader
-		reader     = r
-		input      []byte
-	)
-	if existing, ok := r.(io.ByteReader); ok {
-		byteReader = existing
-	} else {
-		input = make([]byte, countingByteReaderBufferSize)
-	}
-
-	return &countingByteReader{base: byteReader, baseReader: reader, input: input}, nil
+	return &countingByteReader{base: r}, nil
 }
 
 // decompressFromByteReader decompresses from a byte reader.

@@ -17,7 +17,8 @@ const (
 
 // DecompressToWriter decompresses one LZSS block from src into dst without allocating full output.
 // It returns consumed compressed byte count (including trailing checksum).
-func DecompressToWriter(dst io.Writer, src io.Reader, outLen int, opts *Options) (int64, error) {
+// Wrap ordinary readers in a buffered reader to control read-ahead.
+func DecompressToWriter(dst io.Writer, src ByteReader, outLen int, opts *Options) (int64, error) {
 	if dst == nil {
 		return 0, ErrNilWriter
 	}

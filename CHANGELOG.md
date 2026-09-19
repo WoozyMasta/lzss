@@ -33,7 +33,7 @@ and this project adheres to [Semantic Versioning][].
 * Accelerate large amd64 checksum calculations with SSE2.
 * Batch checksum calculation in reader and writer decode paths.
 * Add a chunked literals-only path to `CompressToWriter`.
-* Reduce streamed decode overhead for readers without `io.ByteReader`.
+* Require explicit byte readers for stream decoders to preserve following data.
 
 ## [0.2.0][] - 2026-06-17
 

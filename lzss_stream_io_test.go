@@ -5,6 +5,7 @@
 package lzss
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"io"
@@ -71,7 +72,7 @@ func TestDecompressToWriterRejectsShortWrite(t *testing.T) {
 }
 
 func TestDecompressToWriterRejectsReaderNoProgress(t *testing.T) {
-	_, err := DecompressToWriter(io.Discard, noProgressReader{}, 1, nil)
+	_, err := DecompressToWriter(io.Discard, bufio.NewReader(noProgressReader{}), 1, nil)
 	if !errors.Is(err, io.ErrNoProgress) {
 		t.Fatalf("error = %v, want %v", err, io.ErrNoProgress)
 	}
@@ -83,7 +84,7 @@ func TestDecompressToWriterSectionReader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := io.NewSectionReader(bytes.NewReader(encoded), 0, int64(len(encoded)))
+	source := bufio.NewReader(io.NewSectionReader(bytes.NewReader(encoded), 0, int64(len(encoded))))
 	var output bytes.Buffer
 
 	consumed, err := DecompressToWriter(&output, source, len(want), nil)
@@ -103,7 +104,7 @@ func TestDecompressToWriterPropagatesReaderErrorAfterBufferedBytes(t *testing.T)
 		t.Fatal(err)
 	}
 	truncated := encoded[:len(encoded)-1]
-	source := &dataAndErrorReader{data: truncated, err: wantErr}
+	source := bufio.NewReader(&dataAndErrorReader{data: truncated, err: wantErr})
 
 	consumed, err := DecompressToWriter(io.Discard, source, len(input), nil)
 	if !errors.Is(err, wantErr) {
@@ -111,6 +112,116 @@ func TestDecompressToWriterPropagatesReaderErrorAfterBufferedBytes(t *testing.T)
 	}
 	if consumed != int64(len(truncated)) {
 		t.Fatalf("consumed=%d want=%d", consumed, len(truncated))
+	}
+}
+
+func TestReaderDecodeAPIsKeepFollowingBlockBuffered(t *testing.T) {
+	first := []byte("first buffered block")
+	second := []byte("second buffered block")
+	sentinel := []byte("sentinel after both blocks")
+	encodedFirst, err := Compress(first, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encodedSecond, err := Compress(second, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream := bytes.Join([][]byte{encodedFirst, encodedSecond, sentinel}, nil)
+
+	tests := []struct {
+		name        string
+		decodeFirst func(*bufio.Reader) error
+	}{
+		{
+			name: "single block",
+			decodeFirst: func(reader *bufio.Reader) error {
+				got, consumed, decodeErr := DecompressFromReader(reader, len(first), nil)
+				if decodeErr != nil {
+					return decodeErr
+				}
+				if consumed != int64(len(encodedFirst)) || !bytes.Equal(got, first) {
+					return errors.New("single-block decode mismatch")
+				}
+
+				return nil
+			},
+		},
+		{
+			name: "N blocks",
+			decodeFirst: func(reader *bufio.Reader) error {
+				blocks, consumed, decodeErr := DecompressNFromReader(reader, []int{len(first)}, nil)
+				if decodeErr != nil {
+					return decodeErr
+				}
+				if consumed != int64(len(encodedFirst)) || len(blocks) != 1 || !bytes.Equal(blocks[0], first) {
+					return errors.New("N-block decode mismatch")
+				}
+
+				return nil
+			},
+		},
+		{
+			name: "until callback stops",
+			decodeFirst: func(reader *bufio.Reader) error {
+				called := false
+				blocks, consumed, decodeErr := DecompressUntilEOF(reader, func() (int, bool) {
+					if called {
+						return 0, false
+					}
+					called = true
+					return len(first), true
+				}, nil)
+				if decodeErr != nil {
+					return decodeErr
+				}
+				if consumed != int64(len(encodedFirst)) || len(blocks) != 1 || !bytes.Equal(blocks[0], first) {
+					return errors.New("until-EOF decode mismatch")
+				}
+
+				return nil
+			},
+		},
+		{
+			name: "writer",
+			decodeFirst: func(reader *bufio.Reader) error {
+				var output bytes.Buffer
+				consumed, decodeErr := DecompressToWriter(&output, reader, len(first), nil)
+				if decodeErr != nil {
+					return decodeErr
+				}
+				if consumed != int64(len(encodedFirst)) || !bytes.Equal(output.Bytes(), first) {
+					return errors.New("writer decode mismatch")
+				}
+
+				return nil
+			},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			reader := bufio.NewReader(bytes.NewReader(stream))
+			if err := test.decodeFirst(reader); err != nil {
+				t.Fatal(err)
+			}
+
+			got, consumed, err := DecompressFromReader(reader, len(second), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if consumed != int64(len(encodedSecond)) || !bytes.Equal(got, second) {
+				t.Fatalf("second block consumed=%d want=%d output matches=%t", consumed, len(encodedSecond), bytes.Equal(got, second))
+			}
+
+			remaining, err := io.ReadAll(reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(remaining, sentinel) {
+				t.Fatalf("remaining=%q want=%q", remaining, sentinel)
+			}
+		})
 	}
 }
 

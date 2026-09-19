@@ -5,6 +5,7 @@
 package lzss
 
 import (
+	"bufio"
 	"bytes"
 	"io"
 	"math/rand"
@@ -230,7 +231,7 @@ func BenchmarkDecompressToWriterSectionReader(b *testing.B) {
 	b.ResetTimer()
 
 	for i := 0; i < b.N; i++ {
-		reader := io.NewSectionReader(bytes.NewReader(encoded), 0, int64(len(encoded)))
+		reader := bufio.NewReader(io.NewSectionReader(bytes.NewReader(encoded), 0, int64(len(encoded))))
 		_, _ = DecompressToWriter(io.Discard, reader, len(corpus.data), opts)
 	}
 }
