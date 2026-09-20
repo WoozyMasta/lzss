@@ -416,6 +416,48 @@ func TestDecompressBlockLenientModesIgnoreChecksum(t *testing.T) {
 	}
 }
 
+func TestDecompressIntoOffsetZeroClearsDestination(t *testing.T) {
+	encoded := []byte{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}
+
+	for _, outLen := range []int{3, 2} {
+		for _, verifyChecksum := range []bool{false, true} {
+			t.Run(fmt.Sprintf("outLen=%d/verifyChecksum=%t", outLen, verifyChecksum), func(t *testing.T) {
+				opts := &Options{VerifyChecksum: verifyChecksum}
+				want := make([]byte, outLen)
+				dst := bytes.Repeat([]byte{0xaa}, outLen)
+
+				consumed, err := DecompressInto(dst, encoded, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if consumed != len(encoded) {
+					t.Fatalf("DecompressInto consumed=%d want=%d", consumed, len(encoded))
+				}
+				if !bytes.Equal(dst, want) {
+					t.Fatalf("DecompressInto output=%x want=%x", dst, want)
+				}
+
+				block, blockConsumed, err := DecompressBlock(encoded, outLen, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if blockConsumed != consumed || !bytes.Equal(block, dst) {
+					t.Fatalf("DecompressBlock output=%x consumed=%d; want %x consumed=%d", block, blockConsumed, dst, consumed)
+				}
+
+				var writerOutput bytes.Buffer
+				writerConsumed, err := DecompressToWriter(&writerOutput, bytes.NewReader(encoded), outLen, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if writerConsumed != int64(consumed) || !bytes.Equal(writerOutput.Bytes(), dst) {
+					t.Fatalf("DecompressToWriter output=%x consumed=%d; want %x consumed=%d", writerOutput.Bytes(), writerConsumed, dst, consumed)
+				}
+			})
+		}
+	}
+}
+
 // TestDecompressBlockChecksumModeParity checks strict and lenient slice paths
 // for both checksum modes.
 func TestDecompressBlockChecksumModeParity(t *testing.T) {

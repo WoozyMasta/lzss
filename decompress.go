@@ -396,6 +396,14 @@ func decompressFromSliceCore(out, src []byte, minMatch int, verifyChecksum bool)
 			offset := lo + ((hi & 0xF0) << 4)
 			length := (hi & 0x0F) + minMatch
 
+			if offset == 0 {
+				need := min(length, outLen-pos)
+				clear(out[pos : pos+need])
+				pos += need
+
+				continue
+			}
+
 			rpos := pos - offset // source start in output buffer
 			need := length       // bytes to copy (may be capped by outLen later)
 
