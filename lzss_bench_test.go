@@ -138,24 +138,34 @@ func BenchmarkCompressToWriterCorpus(b *testing.B) {
 		}
 
 		b.Run(corpus.name, func(b *testing.B) {
-			opts := DefaultCompressOptions()
-			var encoded bytes.Buffer
-			_, _, err := CompressToWriter(&encoded, bytes.NewReader(corpus.data), opts)
-			if err != nil {
-				b.Fatal(err)
-			}
-
-			reader := bytes.NewReader(corpus.data)
-			b.ReportAllocs()
-			b.SetBytes(int64(len(corpus.data)))
-			b.ResetTimer()
-			for i := 0; i < b.N; i++ {
-				reader.Reset(corpus.data)
-				_, _, _ = CompressToWriter(io.Discard, reader, opts)
-			}
-			b.ReportMetric(compressionRatio(encoded.Bytes(), corpus.data), "ratio")
+			benchmarkCompressToWriterCorpus(b, corpus, ChecksumUnsigned)
+		})
+		b.Run(corpus.name+"/signed", func(b *testing.B) {
+			benchmarkCompressToWriterCorpus(b, corpus, ChecksumSigned)
 		})
 	}
+}
+
+// benchmarkCompressToWriterCorpus measures stream compression for one corpus and checksum mode.
+func benchmarkCompressToWriterCorpus(b *testing.B, corpus benchmarkCorpus, checksum ChecksumMode) {
+	b.Helper()
+	opts := DefaultCompressOptions()
+	opts.Checksum = checksum
+	var encoded bytes.Buffer
+	_, _, err := CompressToWriter(&encoded, bytes.NewReader(corpus.data), opts)
+	if err != nil {
+		b.Fatal(err)
+	}
+
+	reader := bytes.NewReader(corpus.data)
+	b.ReportAllocs()
+	b.SetBytes(int64(len(corpus.data)))
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		reader.Reset(corpus.data)
+		_, _, _ = CompressToWriter(io.Discard, reader, opts)
+	}
+	b.ReportMetric(compressionRatio(encoded.Bytes(), corpus.data), "ratio")
 }
 
 // BenchmarkCompressToWriterLiteralsOnly measures large literal-only stream inputs.

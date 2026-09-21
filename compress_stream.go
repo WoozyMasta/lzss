@@ -29,6 +29,8 @@ type compressByteSource struct {
 	pos        int
 	n          int
 	count      int64
+	checksum   int32 // Checksum of bytes read into the current stream.
+	signed     bool  // Whether bytes use signed checksum interpretation.
 }
 
 // streamMatchFinder indexes bounded stream history by short-prefix hash.
@@ -96,6 +98,12 @@ func (source *compressByteSource) refill() error {
 		source.pos = 0
 		source.n = n
 		source.pendingErr = err
+		if source.signed {
+			source.checksum += sumSigned(source.buf[:n])
+		} else {
+			source.checksum += sumUnsigned(source.buf[:n])
+		}
+
 		return nil
 	}
 	if err != nil {
@@ -129,21 +137,11 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 
 	minMatch := normalized.minMatchLength
 	searchLimit := normalized.searchLimit
-
 	signed := normalized.checksum == ChecksumSigned
-	var checksum int32
-	addChecksum := func(b byte) {
-		if signed {
-			checksum += signedByteAsInt32(b)
-			return
-		}
-
-		checksum += int32(b)
-	}
-
 	source := &compressByteSource{
-		base: src,
-		buf:  make([]byte, compressReadBufferSize),
+		base:   src,
+		buf:    make([]byte, compressReadBufferSize),
+		signed: signed,
 	}
 	countingWriter := &countingWriter{base: dst}
 	lookaheadSize := MaxMatch + minMatch - 1
@@ -190,8 +188,6 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 	advance := func(n int) {
 		for i := range n {
 			b := lookahead[i]
-			addChecksum(b)
-
 			history[historyPos] = b
 			historyPos = (historyPos + 1) & windowMask
 		}
@@ -309,7 +305,7 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 	}
 
 	var checksumBytes [4]byte
-	binary.LittleEndian.PutUint32(checksumBytes[:], uint32(checksum)) // #nosec G115 -- store checksum bit pattern
+	binary.LittleEndian.PutUint32(checksumBytes[:], uint32(source.checksum)) // #nosec G115 -- store checksum bit pattern
 	if _, err := countingWriter.Write(checksumBytes[:]); err != nil {
 		return source.count, countingWriter.count, err
 	}
