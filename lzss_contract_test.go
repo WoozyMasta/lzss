@@ -622,6 +622,72 @@ func TestDecompressBlockTruncatedLiteralRun(t *testing.T) {
 	}
 }
 
+func TestDecompressFromReaderLiteralGroups(t *testing.T) {
+	raw := []byte("abcdefghijk")
+	encoded, err := Compress(raw, &CompressOptions{SearchLimit: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want, wantConsumed, err := DecompressBlock(encoded, len(raw), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name   string
+		reader ByteReader
+	}{
+		{name: "bytes-reader", reader: bytes.NewReader(encoded)},
+		{name: "buffered-reader", reader: bufio.NewReader(&maxChunkReader{data: encoded, size: 1})},
+		{name: "short-reads", reader: &maxChunkByteReader{reader: &maxChunkReader{data: encoded, size: 1}}},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got, consumed, err := DecompressFromReader(test.reader, len(raw), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if consumed != int64(wantConsumed) {
+				t.Fatalf("consumed=%d want=%d", consumed, wantConsumed)
+			}
+			if !bytes.Equal(got, want) {
+				t.Fatalf("decoded=%q want=%q", got, want)
+			}
+		})
+	}
+}
+
+func TestDecompressFromReaderLiteralGroupEOF(t *testing.T) {
+	fullGroup := append([]byte{0xff}, []byte("abcdefgh")...)
+	partialGroup := append([]byte{0xff}, []byte("abc")...)
+
+	tests := []struct {
+		name     string
+		data     []byte
+		wantErr  error
+		consumed int64
+	}{
+		{name: "full-group-eof", data: fullGroup, wantErr: ErrInputTooShort, consumed: int64(len(fullGroup))},
+		{name: "partial-group-eof", data: partialGroup, wantErr: ErrUnexpectedEOFBit, consumed: int64(len(partialGroup))},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, consumed, err := DecompressFromReader(&eofByteReader{data: test.data}, 8, &Options{
+				VerifyChecksum: false,
+			})
+			if !errors.Is(err, test.wantErr) {
+				t.Fatalf("error=%v want=%v", err, test.wantErr)
+			}
+			if consumed != test.consumed {
+				t.Fatalf("consumed=%d want=%d", consumed, test.consumed)
+			}
+		})
+	}
+}
+
 func TestDecompressToWriterPropagatesWriterError(t *testing.T) {
 	wantErr := errors.New("write failed")
 	raw := bytes.Repeat([]byte("writer failure payload"), 4096)
@@ -721,6 +787,63 @@ type maxChunkReader struct {
 	data []byte
 	pos  int
 	size int
+}
+
+// maxChunkByteReader limits bulk reads and implements byte reads for decoder tests.
+type maxChunkByteReader struct {
+	reader *maxChunkReader
+}
+
+// Read delegates a limited-size bulk read.
+func (reader *maxChunkByteReader) Read(p []byte) (int, error) {
+	return reader.reader.Read(p)
+}
+
+// ReadByte reads one byte from the limited-size reader.
+func (reader *maxChunkByteReader) ReadByte() (byte, error) {
+	var b [1]byte
+	n, err := reader.Read(b[:])
+	if n == 1 {
+		return b[0], nil
+	}
+	if err == nil {
+		return 0, io.EOF
+	}
+
+	return 0, err
+}
+
+// eofByteReader returns io.EOF together with the final bytes it provides.
+type eofByteReader struct {
+	data []byte
+	pos  int
+}
+
+// Read returns remaining bytes and io.EOF when it reaches the end.
+func (reader *eofByteReader) Read(p []byte) (int, error) {
+	if reader.pos >= len(reader.data) {
+		return 0, io.EOF
+	}
+
+	n := copy(p, reader.data[reader.pos:])
+	reader.pos += n
+	if reader.pos == len(reader.data) {
+		return n, io.EOF
+	}
+
+	return n, nil
+}
+
+// ReadByte returns the next byte or io.EOF when exhausted.
+func (reader *eofByteReader) ReadByte() (byte, error) {
+	if reader.pos >= len(reader.data) {
+		return 0, io.EOF
+	}
+
+	b := reader.data[reader.pos]
+	reader.pos++
+
+	return b, nil
 }
 
 // Read copies at most the configured chunk size.

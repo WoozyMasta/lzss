@@ -37,6 +37,10 @@ func (r *countingByteReader) readFull(p []byte) error {
 	for len(p) > 0 {
 		n, err := r.Read(p)
 		p = p[n:]
+		if len(p) == 0 {
+			return nil
+		}
+
 		if err != nil {
 			if err == io.EOF && len(p) > 0 {
 				return io.ErrUnexpectedEOF

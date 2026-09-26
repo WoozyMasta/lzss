@@ -158,7 +158,7 @@ func newCountingByteReader(r ByteReader) (*countingByteReader, error) {
 }
 
 // decompressFromByteReader decompresses from a byte reader.
-func decompressFromByteReader(r io.ByteReader, outLen int, opts normalizedOptions) ([]byte, error) {
+func decompressFromByteReader(r *countingByteReader, outLen int, opts normalizedOptions) ([]byte, error) {
 	if outLen < 0 {
 		return nil, ErrNegativeOutLen
 	}
@@ -189,6 +189,20 @@ func decompressFromByteReader(r io.ByteReader, outLen int, opts normalizedOption
 		flagByte, err := readByte(ErrUnexpectedEOF)
 		if err != nil {
 			return nil, err
+		}
+
+		if flagByte == 0xff && outLen-pos >= FlagBits {
+			literals := out[pos : pos+FlagBits]
+			if err := r.readFull(literals); err != nil {
+				if err == io.EOF || err == io.ErrUnexpectedEOF {
+					return nil, ErrUnexpectedEOFBit
+				}
+
+				return nil, err
+			}
+
+			pos += FlagBits
+			continue
 		}
 
 		// Iterate over flag bytes for each output byte.
