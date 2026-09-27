@@ -198,19 +198,12 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 				continue
 			}
 
-			for i := 0; i < need; i++ {
-				var b byte
-				switch {
-				case produced < offset:
-					b = Filler
-
-				default:
-					b = outputBuf[len(outputBuf)-offset]
-				}
-
-				if err := emitByte(b); err != nil {
-					return err
-				}
+			start := len(outputBuf)
+			outputBuf = outputBuf[:start+need]
+			copyOverlappingBackref(outputBuf[start:], outputBuf[start-offset:start])
+			produced += need
+			if err := flushReady(); err != nil {
+				return err
 			}
 		}
 	}

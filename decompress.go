@@ -236,6 +236,13 @@ func decompressFromByteReader(r *countingByteReader, outLen int, opts normalized
 				hi4 := int((pointer & 0xF000) >> 12)
 				offset := low8 + (hi4 << 8)
 				length := int((pointer&0x0F00)>>8) + minMatch
+				if offset == 0 {
+					need := min(length, outLen-pos)
+					clear(out[pos : pos+need])
+					pos += need
+
+					continue
+				}
 
 				rpos := pos - offset // source start in output buffer
 				need := length       // bytes to copy (may be capped by outLen later)
@@ -260,10 +267,7 @@ func decompressFromByteReader(r *countingByteReader, outLen int, opts normalized
 					// Overlapping back-ref (offset < need): must copy byte-by-byte so each written byte
 					// is visible to the next read (RLE-like). copy(dst, src) does not handle overlap.
 					if offset < need {
-						for k := 0; k < need; k++ {
-							b := out[rpos+k]
-							out[pos+k] = b
-						}
+						copyOverlappingBackref(out[pos:pos+need], out[rpos:pos])
 					} else {
 						srcSpan := out[rpos : rpos+need]
 						copy(out[pos:pos+need], srcSpan)
@@ -441,9 +445,7 @@ func decompressFromSliceCore(out, src []byte, minMatch int, verifyChecksum bool)
 				// Overlapping back-ref (offset < need): must copy byte-by-byte so each written byte
 				// is visible to the next read (RLE-like). copy(dst, src) does not handle overlap.
 				if offset < need {
-					for k := 0; k < need; k++ {
-						out[pos+k] = out[rpos+k]
-					}
+					copyOverlappingBackref(out[pos:pos+need], out[rpos:pos])
 				} else {
 					srcSpan := out[rpos : rpos+need]
 					copy(out[pos:pos+need], srcSpan)
@@ -475,6 +477,14 @@ func decompressFromSliceCore(out, src []byte, minMatch int, verifyChecksum bool)
 	}
 
 	return inPos, binary.LittleEndian.Uint32(checksumBytes[:]), nil
+}
+
+// copyOverlappingBackref expands dst using the initial bytes in src as an LZ pattern.
+func copyOverlappingBackref(dst, src []byte) {
+	copied := copy(dst, src)
+	for copied < len(dst) {
+		copied += copy(dst[copied:], dst[:copied])
+	}
 }
 
 // signedByteAsInt32 converts byte to signed 8-bit value widened to int32.

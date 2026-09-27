@@ -26,8 +26,12 @@ func TestDecodeGoldenVectors(t *testing.T) {
 		{name: "partial-literal-group", payload: []byte{0x01, 'x'}, want: []byte("x")},
 		{name: "non-overlap-backref", payload: []byte{0x07, 'A', 'B', 'C', 3, 0}, want: []byte("ABCABC")},
 		{name: "overlap-backref", payload: []byte{0x01, 'A', 1, 15}, want: bytes.Repeat([]byte("A"), 19)},
+		{name: "offset-2-overlap", payload: []byte{0x03, 'A', 'B', 2, 15}, want: bytes.Repeat([]byte("AB"), 10)},
+		{name: "offset-3-overlap", payload: []byte{0x07, 'A', 'B', 'C', 3, 15}, want: bytes.Repeat([]byte("ABC"), 7)},
+		{name: "offset-is-need-minus-one", payload: []byte{0x03, 'A', 'B', 2, 0}, want: []byte("ABABA")},
+		{name: "offset-equals-need", payload: []byte{0x07, 'A', 'B', 'C', 3, 0}, want: []byte("ABCABC")},
 		{name: "filler-before-output", payload: []byte{0x00, 4, 0}, want: bytes.Repeat([]byte{Filler}, 3)},
-		{name: "filler-then-backref", payload: []byte{0x00, 1, 15}, want: bytes.Repeat([]byte{Filler}, 2)},
+		{name: "filler-then-backref", payload: []byte{0x00, 1, 15}, want: bytes.Repeat([]byte{Filler}, 18)},
 		{name: "offset-zero", payload: []byte{0x00, 0, 0}, want: make([]byte, 3)},
 		{name: "final-match-is-capped", payload: []byte{0x01, 'A', 1, 15}, want: bytes.Repeat([]byte("A"), 5)},
 	}
@@ -38,6 +42,12 @@ func TestDecodeGoldenVectors(t *testing.T) {
 			assertDecodePathsEqual(t, test.want, encoded, DefaultOptions())
 		})
 	}
+}
+
+func TestDecodeOverlappingBackrefMinMatch2(t *testing.T) {
+	want := bytes.Repeat([]byte("A"), 18)
+	encoded := appendChecksum([]byte{0x01, 'A', 1, 15}, want, ChecksumUnsigned)
+	assertDecodePathsEqual(t, want, encoded, &Options{MinMatchLength: MinMatch2})
 }
 
 func TestRoundTripOptionMatrix(t *testing.T) {
@@ -764,6 +774,48 @@ func TestDecompressToWriterNonOverlapBackrefAcrossWindowWrap(t *testing.T) {
 	encoded = appendChecksum(encoded, want, ChecksumUnsigned)
 
 	var out bytes.Buffer
+	consumed, err := DecompressToWriter(&out, bytes.NewReader(encoded), len(want), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if consumed != int64(len(encoded)) || !bytes.Equal(out.Bytes(), want) {
+		t.Fatalf("consumed=%d encoded=%d equal=%t", consumed, len(encoded), bytes.Equal(out.Bytes(), want))
+	}
+}
+
+func TestDecompressToWriterOverlapAcrossFlushBoundary(t *testing.T) {
+	const flushThreshold = WindowSize + streamWriteBufferSize
+	prefixLen := flushThreshold - 5
+	prefix := bytes.Repeat([]byte{'A'}, prefixLen)
+	payload := make([]byte, 0, prefixLen+prefixLen/FlagBits+8)
+	for start := 0; start < prefixLen; {
+		count := min(prefixLen-start, FlagBits)
+		flag := byte((1 << count) - 1)
+		if count == FlagBits {
+			flag = 0xff
+		}
+		payload = append(payload, flag)
+		payload = append(payload, prefix[start:start+count]...)
+		start += count
+	}
+	payload = append(payload, 0x01, 0x0f)
+	want := append(append([]byte(nil), prefix...), bytes.Repeat([]byte{'A'}, MaxMatch)...)
+	encoded := appendChecksum(payload, want, ChecksumUnsigned)
+
+	var out bytes.Buffer
+	consumed, err := DecompressToWriter(&out, bytes.NewReader(encoded), len(want), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if consumed != int64(len(encoded)) || !bytes.Equal(out.Bytes(), want) {
+		t.Fatalf("consumed=%d encoded=%d equal=%t", consumed, len(encoded), bytes.Equal(out.Bytes(), want))
+	}
+}
+
+func TestDecompressToWriterOverlapAcrossWindowWrap(t *testing.T) {
+	want, encoded := makeWindowWrapBackrefBlock(benchmarkCorpusSize)
+	var out bytes.Buffer
+
 	consumed, err := DecompressToWriter(&out, bytes.NewReader(encoded), len(want), nil)
 	if err != nil {
 		t.Fatal(err)
