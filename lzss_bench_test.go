@@ -92,14 +92,20 @@ func BenchmarkCompressCorpus(b *testing.B) {
 
 func BenchmarkHashAdversarial(b *testing.B) {
 	data := newHashAdversarialCorpus(benchmarkCorpusSize)
-	opts := &CompressOptions{
-		Checksum:       ChecksumUnsigned,
-		SearchLimit:    2048,
-		MinMatchLength: MinMatch2,
+	for _, minMatch := range []int{MinMatch2, MinMatchDefault} {
+		opts := &CompressOptions{
+			Checksum:       ChecksumUnsigned,
+			SearchLimit:    2048,
+			MinMatchLength: minMatch,
+		}
+		name := "min-match=" + strconv.Itoa(minMatch)
+		b.Run(name, func(b *testing.B) {
+			benchmarkCompressInput(b, data, opts)
+		})
+		b.Run("stream-"+name, func(b *testing.B) {
+			benchmarkCompressStreamInput(b, data, opts)
+		})
 	}
-	b.Run("min-match=2", func(b *testing.B) {
-		benchmarkCompressInput(b, data, opts)
-	})
 }
 
 // benchmarkCompressInput measures slice compression with a fixed option set.
@@ -117,6 +123,25 @@ func benchmarkCompressInput(b *testing.B, data []byte, opts *CompressOptions) {
 		_, _ = Compress(data, opts)
 	}
 	b.ReportMetric(compressionRatio(encoded, data), "ratio")
+}
+
+// benchmarkCompressStreamInput measures stream compression for a fixed option set.
+func benchmarkCompressStreamInput(b *testing.B, data []byte, opts *CompressOptions) {
+	b.Helper()
+	var encoded bytes.Buffer
+	if _, _, err := CompressToWriter(&encoded, bytes.NewReader(data), opts); err != nil {
+		b.Fatal(err)
+	}
+
+	reader := bytes.NewReader(data)
+	b.ReportAllocs()
+	b.SetBytes(int64(len(data)))
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		reader.Reset(data)
+		_, _, _ = CompressToWriter(io.Discard, reader, opts)
+	}
+	b.ReportMetric(compressionRatio(encoded.Bytes(), data), "ratio")
 }
 
 // newHashAdversarialCorpus creates colliding two-byte prefixes with varied high nibbles.

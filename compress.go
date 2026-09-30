@@ -15,8 +15,6 @@ const (
 	matchHashBits = 12
 	// matchHashSize is the number of buckets in the match hash table.
 	matchHashSize = 1 << matchHashBits
-	// matchHashMask maps a match hash to a valid bucket index.
-	matchHashMask = matchHashSize - 1
 )
 
 // matchFinder indexes previous source positions by short-prefix hash.
@@ -241,11 +239,13 @@ func matchHash(src []byte, pos, minMatch int) int {
 
 // matchHashPrefix returns the hash bucket for a minimum match prefix.
 func matchHashPrefix(prefix []byte, minMatch int) int {
-	hash := uint32(prefix[0])<<8 | uint32(prefix[1])
+	hash := uint32(prefix[0]) | uint32(prefix[1])<<8
 	if minMatch > MinMatch2 {
-		hash = hash*0x1e35a7bd ^ uint32(prefix[2])
+		hash |= uint32(prefix[2]) << 16
 	}
-	return int(hash & matchHashMask)
+	hash *= 0x1e35a7bd
+
+	return int(hash >> (32 - matchHashBits))
 }
 
 // matchLength returns the common prefix length capped at maxLen.

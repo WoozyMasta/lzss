@@ -144,6 +144,49 @@ func TestCompressDeterministicOutput(t *testing.T) {
 	}
 }
 
+func TestHashAdversarialCompressionParity(t *testing.T) {
+	input := newHashAdversarialCorpus(benchmarkCorpusSize)
+	for _, minMatch := range []int{MinMatch2, MinMatchDefault} {
+		t.Run("min-match="+strconv.Itoa(minMatch), func(t *testing.T) {
+			opts := &CompressOptions{SearchLimit: 2048, MinMatchLength: minMatch}
+			encoded, err := Compress(input, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			repeated, err := Compress(input, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(encoded, repeated) {
+				t.Fatal("slice compression is not deterministic")
+			}
+
+			var streamed bytes.Buffer
+			if _, _, err := CompressToWriter(&streamed, bytes.NewReader(input), opts); err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(streamed.Bytes(), encoded) {
+				t.Fatal("slice and stream encoders differ")
+			}
+
+			maxRatio := 0.49
+			if minMatch > MinMatch2 {
+				maxRatio = 0.48
+			}
+			ratio := compressionRatio(encoded, input)
+			if ratio > maxRatio {
+				t.Fatalf("ratio=%0.4f exceeds max=%0.4f", ratio, maxRatio)
+			}
+
+			assertDecodePathsEqual(t, input, encoded, &Options{
+				MinMatchLength: minMatch,
+				VerifyChecksum: true,
+			})
+		})
+	}
+}
+
 func TestCompressToWriterDeterministicOutput(t *testing.T) {
 	input := repeatPattern([]byte("ABC"), 4096)
 	opts := DefaultCompressOptions()
