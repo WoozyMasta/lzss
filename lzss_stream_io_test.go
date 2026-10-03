@@ -55,6 +55,30 @@ func TestCompressToWriterRejectsShortWrite(t *testing.T) {
 	}
 }
 
+func TestCompressToWriterWritesTokenGroupOnce(t *testing.T) {
+	input := []byte{0, 1, 2, 3, 4, 5, 6, 7}
+	opts := &CompressOptions{SearchLimit: WindowSize}
+	want, err := Compress(input, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writer := &writeCallCounter{}
+	consumed, written, err := CompressToWriter(writer, bytes.NewReader(input), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if consumed != int64(len(input)) || written != int64(len(want)) {
+		t.Fatalf("consumed=%d written=%d wantWritten=%d", consumed, written, len(want))
+	}
+	if writer.calls != 2 {
+		t.Fatalf("Write calls=%d want=2 (token group and checksum)", writer.calls)
+	}
+	if !bytes.Equal(writer.output.Bytes(), want) {
+		t.Fatal("stream output differs from slice encoder")
+	}
+}
+
 func TestDecompressToWriterRejectsShortWrite(t *testing.T) {
 	input := []byte("decoded output from short writer")
 	encoded, err := Compress(input, &CompressOptions{SearchLimit: 0})
@@ -249,6 +273,19 @@ type shortWriteWriter struct {
 	output      bytes.Buffer
 	calls       int
 	shortOnCall int
+}
+
+// writeCallCounter records output bytes and writer call count.
+type writeCallCounter struct {
+	output bytes.Buffer
+	calls  int
+}
+
+// Write counts calls and appends the complete write to its buffer.
+func (writer *writeCallCounter) Write(p []byte) (int, error) {
+	writer.calls++
+
+	return writer.output.Write(p)
 }
 
 // Write returns a short write on the configured call.

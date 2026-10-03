@@ -206,8 +206,7 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 	var (
 		flagByte byte
 		bitCount int
-		chunk    = make([]byte, 0, FlagBits*2)
-		flagBuf  [1]byte
+		chunk    = make([]byte, 1, 1+FlagBits*2)
 	)
 
 	// flushChunk writes one pending 8-slot chunk (flags + payload bytes).
@@ -216,19 +215,14 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 			return nil
 		}
 
-		flagBuf[0] = flagByte
-		if _, writeErr := countingWriter.Write(flagBuf[:]); writeErr != nil {
+		chunk[0] = flagByte
+		if _, writeErr := countingWriter.Write(chunk); writeErr != nil {
 			return writeErr
-		}
-		if len(chunk) > 0 {
-			if _, writeErr := countingWriter.Write(chunk); writeErr != nil {
-				return writeErr
-			}
 		}
 
 		flagByte = 0
 		bitCount = 0
-		chunk = chunk[:0]
+		chunk = chunk[:1]
 		return nil
 	}
 
