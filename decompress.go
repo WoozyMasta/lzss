@@ -486,12 +486,3 @@ func copyOverlappingBackref(dst, src []byte) {
 		copied += copy(dst[copied:], dst[:copied])
 	}
 }
-
-// signedByteAsInt32 converts byte to signed 8-bit value widened to int32.
-func signedByteAsInt32(b byte) int32 {
-	if b < 0x80 {
-		return int32(b)
-	}
-
-	return int32(b) - 0x100
-}

@@ -15,11 +15,15 @@ const (
 	matchHashBits = 12
 	// matchHashSize is the number of buckets in the match hash table.
 	matchHashSize = 1 << matchHashBits
+	// sliceMatchHashBits gives the slice matcher a larger table for random-access input.
+	sliceMatchHashBits = 13
+	// sliceMatchHashSize is the number of slice matcher hash buckets.
+	sliceMatchHashSize = 1 << sliceMatchHashBits
 )
 
 // matchFinder indexes previous source positions by short-prefix hash.
 type matchFinder struct {
-	head  [matchHashSize]int32
+	head  [sliceMatchHashSize]int32
 	chain [WindowSize]int32
 }
 
@@ -221,7 +225,7 @@ func (finder *matchFinder) insertRange(src []byte, pos, length, minMatch int) {
 	}
 }
 
-// insert adds one source position to its hash chain.
+// insert indexes one source position and computes its hash.
 func (finder *matchFinder) insert(src []byte, pos, minMatch int) {
 	if len(src)-pos < minMatch {
 		return
@@ -234,10 +238,17 @@ func (finder *matchFinder) insert(src []byte, pos, minMatch int) {
 
 // matchHash returns the hash bucket for the minimum match prefix at pos.
 func matchHash(src []byte, pos, minMatch int) int {
-	return matchHashPrefix(src[pos:], minMatch)
+	prefix := src[pos:]
+	hash := uint32(prefix[0]) | uint32(prefix[1])<<8
+	if minMatch > MinMatch2 {
+		hash |= uint32(prefix[2]) << 16
+	}
+	hash *= 0x1e35a7bd
+
+	return int(hash >> (32 - sliceMatchHashBits))
 }
 
-// matchHashPrefix returns the hash bucket for a minimum match prefix.
+// matchHashPrefix returns a hash bucket for a minimum match prefix.
 func matchHashPrefix(prefix []byte, minMatch int) int {
 	hash := uint32(prefix[0]) | uint32(prefix[1])<<8
 	if minMatch > MinMatch2 {
@@ -250,14 +261,22 @@ func matchHashPrefix(prefix []byte, minMatch int) int {
 
 // matchLength returns the common prefix length capped at maxLen.
 func matchLength(left, right []byte, maxLen int) int {
-	prefixLen := min(maxLen, 3)
-	for length := range prefixLen {
-		if left[length] != right[length] {
-			return length
+	length := 0
+	if maxLen >= 8 {
+		difference := binary.LittleEndian.Uint64(left[:8]) ^ binary.LittleEndian.Uint64(right[:8])
+		if difference != 0 {
+			return bits.TrailingZeros64(difference) / 8
 		}
+
+		length = 8
+	} else {
+		for length < maxLen && left[length] == right[length] {
+			length++
+		}
+
+		return length
 	}
 
-	length := prefixLen
 	for length+8 <= maxLen {
 		difference := binary.LittleEndian.Uint64(left[length:length+8]) ^ binary.LittleEndian.Uint64(right[length:length+8])
 		if difference != 0 {

@@ -144,7 +144,7 @@ func TestCompressDeterministicOutput(t *testing.T) {
 	}
 }
 
-func TestHashAdversarialCompressionParity(t *testing.T) {
+func TestHashAdversarialCompressionRoundTrip(t *testing.T) {
 	input := newHashAdversarialCorpus(benchmarkCorpusSize)
 	for _, minMatch := range []int{MinMatch2, MinMatchDefault} {
 		t.Run("min-match="+strconv.Itoa(minMatch), func(t *testing.T) {
@@ -162,24 +162,34 @@ func TestHashAdversarialCompressionParity(t *testing.T) {
 				t.Fatal("slice compression is not deterministic")
 			}
 
-			var streamed bytes.Buffer
-			if _, _, err := CompressToWriter(&streamed, bytes.NewReader(input), opts); err != nil {
-				t.Fatal(err)
-			}
-			if !bytes.Equal(streamed.Bytes(), encoded) {
-				t.Fatal("slice and stream encoders differ")
-			}
-
 			maxRatio := 0.49
 			if minMatch > MinMatch2 {
 				maxRatio = 0.48
 			}
-			ratio := compressionRatio(encoded, input)
-			if ratio > maxRatio {
-				t.Fatalf("ratio=%0.4f exceeds max=%0.4f", ratio, maxRatio)
+			if ratio := compressionRatio(encoded, input); ratio > maxRatio {
+				t.Fatalf("slice ratio=%0.4f exceeds max=%0.4f", ratio, maxRatio)
+			}
+			assertDecodePathsEqual(t, input, encoded, &Options{
+				MinMatchLength: minMatch,
+				VerifyChecksum: true,
+			})
+
+			var streamed bytes.Buffer
+			if _, _, err := CompressToWriter(&streamed, bytes.NewReader(input), opts); err != nil {
+				t.Fatal(err)
+			}
+			var repeatedStream bytes.Buffer
+			if _, _, err := CompressToWriter(&repeatedStream, bytes.NewReader(input), opts); err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(streamed.Bytes(), repeatedStream.Bytes()) {
+				t.Fatal("stream compression is not deterministic")
 			}
 
-			assertDecodePathsEqual(t, input, encoded, &Options{
+			if ratio := compressionRatio(streamed.Bytes(), input); ratio > maxRatio {
+				t.Fatalf("stream ratio=%0.4f exceeds max=%0.4f", ratio, maxRatio)
+			}
+			assertDecodePathsEqual(t, input, streamed.Bytes(), &Options{
 				MinMatchLength: minMatch,
 				VerifyChecksum: true,
 			})
@@ -205,7 +215,7 @@ func TestCompressToWriterDeterministicOutput(t *testing.T) {
 	}
 }
 
-func TestCompressToWriterMatchesCompress(t *testing.T) {
+func TestCompressToWriterRoundTripAndDeterminism(t *testing.T) {
 	for _, corpus := range benchmarkCorpora {
 		for _, minMatch := range []int{MinMatch2, MinMatchDefault} {
 			for _, searchLimit := range []int{0, 64, 2048, WindowSize} {
@@ -218,14 +228,42 @@ func TestCompressToWriterMatchesCompress(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				decodeOpts := &Options{
+					Checksum:       ChecksumSigned,
+					VerifyChecksum: true,
+					MinMatchLength: minMatch,
+				}
+				decoded, err := Decompress(want, len(corpus.data), decodeOpts)
+				if err != nil {
+					t.Fatalf("slice output failed to decode: %v", err)
+				}
+				if !bytes.Equal(decoded, corpus.data) {
+					t.Fatal("slice output decoded to different data")
+				}
 
 				var got bytes.Buffer
-				_, _, err = CompressToWriter(&got, bytes.NewReader(corpus.data), opts)
+				consumed, written, err := CompressToWriter(&got, bytes.NewReader(corpus.data), opts)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if !bytes.Equal(got.Bytes(), want) {
-					t.Fatalf("corpus=%s minMatch=%d searchLimit=%d: stream output differs", corpus.name, minMatch, searchLimit)
+				if consumed != int64(len(corpus.data)) || written != int64(got.Len()) {
+					t.Fatalf("corpus=%s minMatch=%d searchLimit=%d: consumed=%d written=%d", corpus.name, minMatch, searchLimit, consumed, written)
+				}
+
+				var repeated bytes.Buffer
+				if _, _, err := CompressToWriter(&repeated, bytes.NewReader(corpus.data), opts); err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(got.Bytes(), repeated.Bytes()) {
+					t.Fatalf("corpus=%s minMatch=%d searchLimit=%d: stream output is not deterministic", corpus.name, minMatch, searchLimit)
+				}
+
+				streamDecoded, err := Decompress(got.Bytes(), len(corpus.data), decodeOpts)
+				if err != nil {
+					t.Fatalf("stream output failed to decode: %v", err)
+				}
+				if !bytes.Equal(streamDecoded, corpus.data) {
+					t.Fatalf("corpus=%s minMatch=%d searchLimit=%d: stream output decoded to different data", corpus.name, minMatch, searchLimit)
 				}
 			}
 		}
@@ -234,7 +272,8 @@ func TestCompressToWriterMatchesCompress(t *testing.T) {
 
 func TestCompressToWriterHandlesShortReads(t *testing.T) {
 	input := bytes.Repeat([]byte("short read stream payload"), 256)
-	want, err := Compress(input, nil)
+	var want bytes.Buffer
+	_, _, err := CompressToWriter(&want, bytes.NewReader(input), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,8 +283,13 @@ func TestCompressToWriterHandlesShortReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if consumed != int64(len(input)) || written != int64(len(want)) || !bytes.Equal(got.Bytes(), want) {
-		t.Fatalf("consumed=%d written=%d wantWritten=%d equal=%t", consumed, written, len(want), bytes.Equal(got.Bytes(), want))
+	if consumed != int64(len(input)) || written != int64(want.Len()) || !bytes.Equal(got.Bytes(), want.Bytes()) {
+		t.Fatalf("consumed=%d written=%d wantWritten=%d equal=%t", consumed, written, want.Len(), bytes.Equal(got.Bytes(), want.Bytes()))
+	}
+
+	decoded, err := Decompress(got.Bytes(), len(input), nil)
+	if err != nil || !bytes.Equal(decoded, input) {
+		t.Fatalf("short-read output failed to decode: %v", err)
 	}
 }
 

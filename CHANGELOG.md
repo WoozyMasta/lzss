@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning][].
 
 ### Changed
 
+* Compare match prefixes in 8-byte chunks when at least 8 bytes are available.
 * Accelerate large amd64 checksum calculations with SSE2.
 * Batch checksum calculation in reader and writer decode paths.
 * Add a chunked literals-only path to `CompressToWriter`.

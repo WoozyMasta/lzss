@@ -477,8 +477,18 @@ func (finder *streamMatchFinder) find(
 		}
 
 		historyStart := (historyPos - offset) & windowMask
-		if history[historyStart] == lookahead[0] {
-			length := streamOverlapMatchLength(history, historyStart, offset, lookahead, candidateMaxLen)
+		matchByte := history[(historyStart+bestLen)&windowMask]
+		if bestLen >= offset {
+			matchByte = lookahead[bestLen-offset]
+		}
+		if bestLen == 0 || matchByte == lookahead[bestLen] {
+			var length int
+			if offset >= candidateMaxLen {
+				length = streamMatchLength(history, historyStart, lookahead, candidateMaxLen)
+			} else {
+				length = streamOverlapMatchLength(history, historyStart, offset, lookahead, candidateMaxLen)
+			}
+
 			if length > bestLen {
 				bestLen = length
 				bestOff = offset
@@ -494,25 +504,47 @@ func (finder *streamMatchFinder) find(
 	return bestLen, bestOff
 }
 
-// streamOverlapMatchLength compares a stream match with decoder self-copy semantics.
-func streamOverlapMatchLength(history []byte, historyStart, offset int, lookahead []byte, maxLen int) int {
-	length := 0
-	for length < maxLen {
-		var expected byte
-		if length < offset {
-			expected = history[(historyStart+length)&windowMask]
-		} else {
-			expected = lookahead[length-offset]
-		}
-
-		if expected != lookahead[length] {
-			break
-		}
-
-		length++
+// streamMatchLength compares a non-overlapping match across the history ring.
+func streamMatchLength(history []byte, historyStart int, lookahead []byte, maxLen int) int {
+	firstLen := min(maxLen, len(history)-historyStart)
+	matched := matchLength(history[historyStart:], lookahead, firstLen)
+	if matched != firstLen {
+		return matched
 	}
 
-	return length
+	if firstLen < maxLen {
+		wrappedLen := maxLen - firstLen
+		matched = matchLength(history, lookahead[firstLen:], wrappedLen)
+		if matched != wrappedLen {
+			return firstLen + matched
+		}
+	}
+
+	return maxLen
+}
+
+// streamOverlapMatchLength compares a match that repeats from lookahead at offset.
+func streamOverlapMatchLength(history []byte, historyStart, offset int, lookahead []byte, maxLen int) int {
+	historyLen := min(offset, maxLen)
+	firstLen := min(historyLen, len(history)-historyStart)
+	matched := matchLength(history[historyStart:], lookahead, firstLen)
+	if matched != firstLen {
+		return matched
+	}
+
+	if firstLen < historyLen {
+		wrappedLen := historyLen - firstLen
+		matched = matchLength(history, lookahead[firstLen:], wrappedLen)
+		if matched != wrappedLen {
+			return firstLen + matched
+		}
+	}
+
+	if historyLen == maxLen {
+		return maxLen
+	}
+
+	return historyLen + matchLength(lookahead, lookahead[offset:], maxLen-offset)
 }
 
 // insertRange indexes consecutive stream positions consumed by one token.

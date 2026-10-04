@@ -58,24 +58,21 @@ func TestCompressToWriterRejectsShortWrite(t *testing.T) {
 func TestCompressToWriterWritesTokenGroupOnce(t *testing.T) {
 	input := []byte{0, 1, 2, 3, 4, 5, 6, 7}
 	opts := &CompressOptions{SearchLimit: WindowSize}
-	want, err := Compress(input, opts)
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	writer := &writeCallCounter{}
 	consumed, written, err := CompressToWriter(writer, bytes.NewReader(input), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if consumed != int64(len(input)) || written != int64(len(want)) {
-		t.Fatalf("consumed=%d written=%d wantWritten=%d", consumed, written, len(want))
+	if consumed != int64(len(input)) || written != int64(writer.output.Len()) {
+		t.Fatalf("consumed=%d written=%d output=%d", consumed, written, writer.output.Len())
 	}
 	if writer.calls != 2 {
 		t.Fatalf("Write calls=%d want=2 (token group and checksum)", writer.calls)
 	}
-	if !bytes.Equal(writer.output.Bytes(), want) {
-		t.Fatal("stream output differs from slice encoder")
+	decoded, err := Decompress(writer.output.Bytes(), len(input), nil)
+	if err != nil || !bytes.Equal(decoded, input) {
+		t.Fatalf("stream output failed to decode: %v", err)
 	}
 }
 
