@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning][].
 ### Removed
 -->
 
-## Unreleased
+## [0.3.0][] - 2026-10-19
 
 ### Added
 
@@ -24,17 +24,18 @@ and this project adheres to [Semantic Versioning][].
 
 * Reject invalid checksum modes and match lengths before encoding or decoding.
 * Normalize codec options consistently across slice and stream APIs.
-* Prevented encoders from serializing backward distance 4096 as offset 0.
-* Preserve reader errors returned alongside bytes
-  and reject short stream writes.
+* Prevent encoders from encoding backward distance 4096 as offset 0.
+* Preserve reader errors returned with data and reject short stream writes.
 
 ### Changed
 
-* Compare match prefixes in 8-byte chunks when at least 8 bytes are available.
-* Accelerate large amd64 checksum calculations with SSE2.
-* Batch checksum calculation in reader and writer decode paths.
-* Add a chunked literals-only path to `CompressToWriter`.
-* Require explicit byte readers for stream decoders to preserve following data.
+* Improve match-finding performance for slice and stream compression.
+* Improve checksum throughput for large inputs and streaming decode.
+* Improve literals-only stream compression performance.
+* Require byte-reader support for stream decoders
+  so data after a block remains available.
+
+[0.3.0]: https://github.com/WoozyMasta/lzss/compare/v0.2.0...v0.3.0
 
 ## [0.2.0][] - 2026-06-17
 
