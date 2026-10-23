@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 Maxim Levchenko (WoozyMasta)
-// Source: github.com/woozymasta/lzss
+// SPDX-FileCopyrightText: 2026 WoozyMasta
+// Source: https://github.com/woozymasta/lzss
 
 package lzss_test
 
