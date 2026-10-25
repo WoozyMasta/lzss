@@ -13,14 +13,17 @@ import (
 func TestDecompressNilOptions(t *testing.T) {
 	// Nil opts => default (unsigned, strict)
 	raw := []byte("hello world")
+
 	enc, err := Compress(raw, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	dec, err := Decompress(enc, len(raw), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if !bytes.Equal(raw, dec) {
 		t.Fatalf("got %q", dec)
 	}
@@ -31,14 +34,17 @@ func TestRoundTripDefaultOptions(t *testing.T) {
 	input := bytes.Repeat([]byte("abcdefgh"), 32)
 	opts := DefaultCompressOptions()
 	opts.SearchLimit = 1024
+
 	enc, err := Compress(input, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	dec, err := Decompress(enc, len(input), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if !bytes.Equal(input, dec) {
 		t.Fatalf("lengths: in=%d dec=%d", len(input), len(dec))
 	}
@@ -47,14 +53,17 @@ func TestRoundTripDefaultOptions(t *testing.T) {
 func TestRoundTripSignedLenient(t *testing.T) {
 	input := []byte("signed lenient round trip data here")
 	copts := &CompressOptions{Checksum: ChecksumSigned, SearchLimit: 512}
+
 	enc, err := Compress(input, copts)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	dec, err := Decompress(enc, len(input), SignedLenientOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if !bytes.Equal(input, dec) {
 		t.Fatalf("got %q", dec)
 	}
@@ -63,14 +72,17 @@ func TestRoundTripSignedLenient(t *testing.T) {
 func TestOverlappingBackReference(t *testing.T) {
 	// Data that compresses to back-references; decoder must handle overlap (offset < need) with byte-by-byte copy
 	input := bytes.Repeat([]byte("a"), 128)
+
 	enc, err := Compress(input, &CompressOptions{SearchLimit: 4096, Checksum: ChecksumUnsigned})
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	dec, err := Decompress(enc, len(input), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if !bytes.Equal(input, dec) {
 		t.Fatalf("overlap: got %d bytes, want %d; first 16 = %x", len(dec), len(input), dec[:min(16, len(dec))])
 	}
@@ -78,25 +90,28 @@ func TestOverlappingBackReference(t *testing.T) {
 
 func TestEmptyInputCompress(t *testing.T) {
 	_, err := Compress(nil, nil)
-	if err != ErrEmptyInput {
+	if !errors.Is(err, ErrEmptyInput) {
 		t.Fatalf("want ErrEmptyInput, got %v", err)
 	}
 }
 
 func TestInputTooShortDecompress(t *testing.T) {
 	_, err := Decompress([]byte{1, 2}, 10, nil)
-	if err != ErrInputTooShort {
+	if !errors.Is(err, ErrInputTooShort) {
 		t.Fatalf("want ErrInputTooShort, got %v", err)
 	}
 }
 
 func TestChecksumStrictMismatch(t *testing.T) {
 	raw := []byte("x")
+
 	enc, err := Compress(raw, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	enc[len(enc)-1] ^= 0xFF
+
 	_, err = Decompress(enc, len(raw), DefaultOptions())
 	if err == nil {
 		t.Fatal("expected checksum error")
@@ -105,15 +120,19 @@ func TestChecksumStrictMismatch(t *testing.T) {
 
 func TestChecksumLenientNoError(t *testing.T) {
 	raw := []byte("y")
+
 	enc, err := Compress(raw, &CompressOptions{Checksum: ChecksumSigned, SearchLimit: 0})
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	enc[len(enc)-1] ^= 0xFF
+
 	dec, err := Decompress(enc, len(raw), SignedLenientOptions())
 	if err != nil {
 		t.Fatalf("lenient should not error: %v", err)
 	}
+
 	if !bytes.Equal(raw, dec) {
 		t.Fatalf("got %q", dec)
 	}
@@ -121,14 +140,17 @@ func TestChecksumLenientNoError(t *testing.T) {
 
 func TestLiteralsOnlyCompress(t *testing.T) {
 	input := []byte("no matches here")
+
 	enc, err := Compress(input, &CompressOptions{SearchLimit: 0, Checksum: ChecksumUnsigned})
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	dec, err := Decompress(enc, len(input), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if !bytes.Equal(input, dec) {
 		t.Fatalf("got %q", dec)
 	}
@@ -142,18 +164,23 @@ func TestRoundTripMinMatch2(t *testing.T) {
 		SearchLimit:    128,
 		MinMatchLength: MinMatch2,
 	}
+
 	enc, err := Compress(input, copts)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	dopts := &Options{Checksum: ChecksumUnsigned, VerifyChecksum: true, MinMatchLength: MinMatch2}
+
 	dec, err := Decompress(enc, len(input), dopts)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if !bytes.Equal(input, dec) {
 		t.Fatalf("min match 2 round-trip: got %d bytes, want %d", len(dec), len(input))
 	}
+
 	// Encoded with min match 2 should be smaller than all-literals (back-refs used).
 	if len(enc) >= len(input)+4 {
 		t.Fatalf("expected compression to use back-refs (len(enc)=%d)", len(enc))
@@ -164,14 +191,17 @@ func TestDecompressMinMatch2Option(t *testing.T) {
 	// Compress with min match 2, decompress with explicit MinMatchLength 2 (and zero => default 3).
 	raw := []byte("xyxyxyxy")
 	copts := &CompressOptions{SearchLimit: 8, MinMatchLength: MinMatch2, Checksum: ChecksumUnsigned}
+
 	enc, err := Compress(raw, copts)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	dec, err := Decompress(enc, len(raw), &Options{MinMatchLength: MinMatch2, VerifyChecksum: true})
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if !bytes.Equal(raw, dec) {
 		t.Fatalf("got %q", dec)
 	}
@@ -180,23 +210,28 @@ func TestDecompressMinMatch2Option(t *testing.T) {
 func TestDecompressBlockConsumesFirstBlockOnly(t *testing.T) {
 	rawA := []byte("first block data")
 	rawB := []byte("second block payload")
+
 	encA, err := Compress(rawA, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	encB, err := Compress(rawB, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	joined := append(append([]byte{}, encA...), encB...)
 
 	decA, consumedA, err := DecompressBlock(joined, len(rawA), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if consumedA != len(encA) {
 		t.Fatalf("consumedA=%d want=%d", consumedA, len(encA))
 	}
+
 	if !bytes.Equal(decA, rawA) {
 		t.Fatalf("got %q", decA)
 	}
@@ -205,9 +240,11 @@ func TestDecompressBlockConsumesFirstBlockOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if consumedB != len(encB) {
 		t.Fatalf("consumedB=%d want=%d", consumedB, len(encB))
 	}
+
 	if !bytes.Equal(decB, rawB) {
 		t.Fatalf("got %q", decB)
 	}
@@ -216,23 +253,28 @@ func TestDecompressBlockConsumesFirstBlockOnly(t *testing.T) {
 func TestDecompressFromReaderStopsAtBlockBoundary(t *testing.T) {
 	rawA := []byte("reader block alpha")
 	rawB := []byte("reader block beta")
+
 	encA, err := Compress(rawA, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	encB, err := Compress(rawB, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	stream := bytes.NewReader(append(append([]byte{}, encA...), encB...))
+
 	decA, consumedA, err := DecompressFromReader(stream, len(rawA), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if consumedA != int64(len(encA)) {
 		t.Fatalf("consumedA=%d want=%d", consumedA, len(encA))
 	}
+
 	if !bytes.Equal(decA, rawA) {
 		t.Fatalf("got %q", decA)
 	}
@@ -241,6 +283,7 @@ func TestDecompressFromReaderStopsAtBlockBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if pos != consumedA {
 		t.Fatalf("reader pos=%d want=%d", pos, consumedA)
 	}
@@ -249,9 +292,11 @@ func TestDecompressFromReaderStopsAtBlockBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if consumedB != int64(len(encB)) {
 		t.Fatalf("consumedB=%d want=%d", consumedB, len(encB))
 	}
+
 	if !bytes.Equal(decB, rawB) {
 		t.Fatalf("got %q", decB)
 	}
@@ -259,19 +304,23 @@ func TestDecompressFromReaderStopsAtBlockBoundary(t *testing.T) {
 
 func TestDecompressToWriter(t *testing.T) {
 	raw := []byte("stream decode payload")
+
 	enc, err := Compress(raw, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	var out bytes.Buffer
+
 	consumed, err := DecompressToWriter(&out, bytes.NewReader(enc), len(raw), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if consumed != int64(len(enc)) {
 		t.Fatalf("consumed=%d want=%d", consumed, len(enc))
 	}
+
 	if !bytes.Equal(out.Bytes(), raw) {
 		t.Fatalf("got %q", out.Bytes())
 	}
@@ -286,13 +335,16 @@ func TestDecompressToWriterNilWriter(t *testing.T) {
 
 func TestDecompressToWriterChecksumMismatch(t *testing.T) {
 	raw := []byte("abc")
+
 	enc, err := Compress(raw, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	enc[len(enc)-1] ^= 0xFF
 
 	var out bytes.Buffer
+
 	_, err = DecompressToWriter(&out, bytes.NewReader(enc), len(raw), nil)
 	if err == nil {
 		t.Fatal("expected checksum mismatch error")
@@ -301,6 +353,7 @@ func TestDecompressToWriterChecksumMismatch(t *testing.T) {
 
 func TestDecompressRejectsTrailingData(t *testing.T) {
 	raw := []byte("payload")
+
 	enc, err := Compress(raw, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -316,30 +369,37 @@ func TestDecompressNFromReader(t *testing.T) {
 	rawA := []byte("multi block A")
 	rawB := []byte("multi block B")
 	rawC := []byte("multi block C")
+
 	encA, err := Compress(rawA, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	encB, err := Compress(rawB, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	encC, err := Compress(rawC, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	stream := bytes.NewReader(append(append(append([]byte{}, encA...), encB...), encC...))
+
 	blocks, consumed, err := DecompressNFromReader(stream, []int{len(rawA), len(rawB), len(rawC)}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if consumed != int64(len(encA)+len(encB)+len(encC)) {
 		t.Fatalf("consumed=%d", consumed)
 	}
+
 	if len(blocks) != 3 {
 		t.Fatalf("blocks=%d", len(blocks))
 	}
+
 	if !bytes.Equal(blocks[0], rawA) || !bytes.Equal(blocks[1], rawB) || !bytes.Equal(blocks[2], rawC) {
 		t.Fatalf("decoded blocks mismatch")
 	}
@@ -348,10 +408,12 @@ func TestDecompressNFromReader(t *testing.T) {
 func TestDecompressUntilEOF(t *testing.T) {
 	rawA := []byte("until eof one")
 	rawB := []byte("until eof two")
+
 	encA, err := Compress(rawA, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	encB, err := Compress(rawB, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -364,6 +426,7 @@ func TestDecompressUntilEOF(t *testing.T) {
 		if index >= len(lengths) {
 			return 0, false
 		}
+
 		outLen := lengths[index]
 		index++
 
@@ -374,12 +437,15 @@ func TestDecompressUntilEOF(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if consumed != int64(len(encA)+len(encB)) {
 		t.Fatalf("consumed=%d", consumed)
 	}
+
 	if len(blocks) != 2 {
 		t.Fatalf("blocks=%d", len(blocks))
 	}
+
 	if !bytes.Equal(blocks[0], rawA) || !bytes.Equal(blocks[1], rawB) {
 		t.Fatalf("decoded blocks mismatch")
 	}

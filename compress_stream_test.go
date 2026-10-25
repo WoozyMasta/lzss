@@ -9,16 +9,20 @@ import "testing"
 // TestStreamMatchLengthParity checks non-overlapping matches across ring wrap.
 func TestStreamMatchLengthParity(t *testing.T) {
 	const lookaheadSize = MaxMatch + MinMatchDefault - 1
+
 	history := make([]byte, WindowSize)
+
 	for index := range history {
 		history[index] = byte(index*37 + index/7)
 	}
 
 	starts := []int{0, WindowSize - 1, WindowSize - 7}
 	offsets := make([]int, 0, lookaheadSize+2)
+
 	for offset := 1; offset <= lookaheadSize+1; offset++ {
 		offsets = append(offsets, offset)
 	}
+
 	offsets = append(offsets, WindowSize-1, WindowSize)
 
 	for _, historyStart := range starts {
@@ -38,8 +42,12 @@ func TestStreamMatchLengthParity(t *testing.T) {
 				for maxLen := 0; maxLen <= maxMatch; maxLen++ {
 					want := referenceStreamMatchLength(history, historyStart, candidate, maxLen)
 					got := streamMatchLength(history, historyStart, candidate, maxLen)
+
 					if got != want {
-						t.Fatalf("start=%d offset=%d mismatch=%d maxLen=%d: got=%d want=%d", historyStart, offset, mismatchAt, maxLen, got, want)
+						t.Fatalf(
+							"start=%d offset=%d mismatch=%d maxLen=%d: got=%d want=%d",
+							historyStart, offset, mismatchAt, maxLen, got, want,
+						)
 					}
 				}
 			}
@@ -50,13 +58,16 @@ func TestStreamMatchLengthParity(t *testing.T) {
 // TestStreamOverlapMatchLengthParity checks overlapping matches across ring wrap.
 func TestStreamOverlapMatchLengthParity(t *testing.T) {
 	const lookaheadSize = MaxMatch + MinMatchDefault - 1
+
 	history := make([]byte, WindowSize)
+
 	for index := range history {
 		history[index] = byte(index*37 + index/7)
 	}
 
 	starts := []int{0, WindowSize - 1, WindowSize - 7}
 	offsets := make([]int, 0, lookaheadSize+1)
+
 	for offset := 1; offset <= lookaheadSize+1; offset++ {
 		offsets = append(offsets, offset)
 	}
@@ -81,8 +92,12 @@ func TestStreamOverlapMatchLengthParity(t *testing.T) {
 				for maxLen := 0; maxLen <= len(candidate); maxLen++ {
 					want := referenceStreamOverlapMatchLength(history, historyStart, offset, candidate, maxLen)
 					got := streamOverlapMatchLength(history, historyStart, offset, candidate, maxLen)
+
 					if got != want {
-						t.Fatalf("start=%d offset=%d mismatch=%d maxLen=%d: got=%d want=%d", historyStart, offset, mismatchAt, maxLen, got, want)
+						t.Fatalf(
+							"start=%d offset=%d mismatch=%d maxLen=%d: got=%d want=%d",
+							historyStart, offset, mismatchAt, maxLen, got, want,
+						)
 					}
 				}
 			}
@@ -105,6 +120,7 @@ func referenceStreamOverlapMatchLength(history []byte, historyStart, offset int,
 	length := 0
 	for length < maxLen {
 		var expected byte
+
 		if length < offset {
 			expected = history[(historyStart+length)&windowMask]
 		} else {

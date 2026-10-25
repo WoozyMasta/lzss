@@ -76,6 +76,7 @@ func TestRoundTripOptionMatrix(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
+
 					assertDecodePathsEqual(t, input, encoded, decompressOpts)
 				}
 			}
@@ -119,6 +120,7 @@ func TestCompressRatioRegression(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			ratio := float64(len(encoded)) / float64(len(test.input))
 			if ratio > test.maxRatio {
 				t.Fatalf("ratio=%f max=%f", ratio, test.maxRatio)
@@ -135,10 +137,12 @@ func TestCompressDeterministicOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	second, err := Compress(input, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if !bytes.Equal(first, second) {
 		t.Fatal("compressed output differs between identical calls")
 	}
@@ -146,9 +150,11 @@ func TestCompressDeterministicOutput(t *testing.T) {
 
 func TestHashAdversarialCompressionRoundTrip(t *testing.T) {
 	input := newHashAdversarialCorpus(benchmarkCorpusSize)
+
 	for _, minMatch := range []int{MinMatch2, MinMatchDefault} {
 		t.Run("min-match="+strconv.Itoa(minMatch), func(t *testing.T) {
 			opts := &CompressOptions{SearchLimit: 2048, MinMatchLength: minMatch}
+
 			encoded, err := Compress(input, opts)
 			if err != nil {
 				t.Fatal(err)
@@ -158,6 +164,7 @@ func TestHashAdversarialCompressionRoundTrip(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			if !bytes.Equal(encoded, repeated) {
 				t.Fatal("slice compression is not deterministic")
 			}
@@ -166,22 +173,28 @@ func TestHashAdversarialCompressionRoundTrip(t *testing.T) {
 			if minMatch > MinMatch2 {
 				maxRatio = 0.48
 			}
+
 			if ratio := compressionRatio(encoded, input); ratio > maxRatio {
 				t.Fatalf("slice ratio=%0.4f exceeds max=%0.4f", ratio, maxRatio)
 			}
+
 			assertDecodePathsEqual(t, input, encoded, &Options{
 				MinMatchLength: minMatch,
 				VerifyChecksum: true,
 			})
 
 			var streamed bytes.Buffer
+
 			if _, _, err := CompressToWriter(&streamed, bytes.NewReader(input), opts); err != nil {
 				t.Fatal(err)
 			}
+
 			var repeatedStream bytes.Buffer
+
 			if _, _, err := CompressToWriter(&repeatedStream, bytes.NewReader(input), opts); err != nil {
 				t.Fatal(err)
 			}
+
 			if !bytes.Equal(streamed.Bytes(), repeatedStream.Bytes()) {
 				t.Fatal("stream compression is not deterministic")
 			}
@@ -189,6 +202,7 @@ func TestHashAdversarialCompressionRoundTrip(t *testing.T) {
 			if ratio := compressionRatio(streamed.Bytes(), input); ratio > maxRatio {
 				t.Fatalf("stream ratio=%0.4f exceeds max=%0.4f", ratio, maxRatio)
 			}
+
 			assertDecodePathsEqual(t, input, streamed.Bytes(), &Options{
 				MinMatchLength: minMatch,
 				VerifyChecksum: true,
@@ -202,14 +216,17 @@ func TestCompressToWriterDeterministicOutput(t *testing.T) {
 	opts := DefaultCompressOptions()
 
 	var first bytes.Buffer
+
 	if _, _, err := CompressToWriter(&first, bytes.NewReader(input), opts); err != nil {
 		t.Fatal(err)
 	}
 
 	var second bytes.Buffer
+
 	if _, _, err := CompressToWriter(&second, bytes.NewReader(input), opts); err != nil {
 		t.Fatal(err)
 	}
+
 	if !bytes.Equal(first.Bytes(), second.Bytes()) {
 		t.Fatal("stream compressed output differs between identical calls")
 	}
@@ -224,46 +241,64 @@ func TestCompressToWriterRoundTripAndDeterminism(t *testing.T) {
 					SearchLimit:    searchLimit,
 					MinMatchLength: minMatch,
 				}
+
 				want, err := Compress(corpus.data, opts)
 				if err != nil {
 					t.Fatal(err)
 				}
+
 				decodeOpts := &Options{
 					Checksum:       ChecksumSigned,
 					VerifyChecksum: true,
 					MinMatchLength: minMatch,
 				}
+
 				decoded, err := Decompress(want, len(corpus.data), decodeOpts)
 				if err != nil {
 					t.Fatalf("slice output failed to decode: %v", err)
 				}
+
 				if !bytes.Equal(decoded, corpus.data) {
 					t.Fatal("slice output decoded to different data")
 				}
 
 				var got bytes.Buffer
+
 				consumed, written, err := CompressToWriter(&got, bytes.NewReader(corpus.data), opts)
 				if err != nil {
 					t.Fatal(err)
 				}
+
 				if consumed != int64(len(corpus.data)) || written != int64(got.Len()) {
-					t.Fatalf("corpus=%s minMatch=%d searchLimit=%d: consumed=%d written=%d", corpus.name, minMatch, searchLimit, consumed, written)
+					t.Fatalf(
+						"corpus=%s minMatch=%d searchLimit=%d: consumed=%d written=%d",
+						corpus.name, minMatch, searchLimit, consumed, written,
+					)
 				}
 
 				var repeated bytes.Buffer
+
 				if _, _, err := CompressToWriter(&repeated, bytes.NewReader(corpus.data), opts); err != nil {
 					t.Fatal(err)
 				}
+
 				if !bytes.Equal(got.Bytes(), repeated.Bytes()) {
-					t.Fatalf("corpus=%s minMatch=%d searchLimit=%d: stream output is not deterministic", corpus.name, minMatch, searchLimit)
+					t.Fatalf(
+						"corpus=%s minMatch=%d searchLimit=%d: stream output is not deterministic",
+						corpus.name, minMatch, searchLimit,
+					)
 				}
 
 				streamDecoded, err := Decompress(got.Bytes(), len(corpus.data), decodeOpts)
 				if err != nil {
 					t.Fatalf("stream output failed to decode: %v", err)
 				}
+
 				if !bytes.Equal(streamDecoded, corpus.data) {
-					t.Fatalf("corpus=%s minMatch=%d searchLimit=%d: stream output decoded to different data", corpus.name, minMatch, searchLimit)
+					t.Fatalf(
+						"corpus=%s minMatch=%d searchLimit=%d: stream output decoded to different data",
+						corpus.name, minMatch, searchLimit,
+					)
 				}
 			}
 		}
@@ -272,19 +307,26 @@ func TestCompressToWriterRoundTripAndDeterminism(t *testing.T) {
 
 func TestCompressToWriterHandlesShortReads(t *testing.T) {
 	input := bytes.Repeat([]byte("short read stream payload"), 256)
+
 	var want bytes.Buffer
+
 	_, _, err := CompressToWriter(&want, bytes.NewReader(input), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	var got bytes.Buffer
+
 	consumed, written, err := CompressToWriter(&got, &maxChunkReader{data: input, size: 1}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if consumed != int64(len(input)) || written != int64(want.Len()) || !bytes.Equal(got.Bytes(), want.Bytes()) {
-		t.Fatalf("consumed=%d written=%d wantWritten=%d equal=%t", consumed, written, want.Len(), bytes.Equal(got.Bytes(), want.Bytes()))
+		t.Fatalf(
+			"consumed=%d written=%d wantWritten=%d equal=%t",
+			consumed, written, want.Len(), bytes.Equal(got.Bytes(), want.Bytes()),
+		)
 	}
 
 	decoded, err := Decompress(got.Bytes(), len(input), nil)
@@ -299,6 +341,7 @@ func TestCompressToWriterLiteralOnlyMatchesSliceForShortReads(t *testing.T) {
 
 	for _, checksum := range []ChecksumMode{ChecksumUnsigned, ChecksumSigned} {
 		opts := &CompressOptions{Checksum: checksum, SearchLimit: 0}
+
 		want, err := Compress(input, opts)
 		if err != nil {
 			t.Fatal(err)
@@ -307,13 +350,16 @@ func TestCompressToWriterLiteralOnlyMatchesSliceForShortReads(t *testing.T) {
 		for _, readSize := range []int{1, 3, 7, 8, 4096} {
 			t.Run(fmt.Sprintf("mode=%d/read=%d", checksum, readSize), func(t *testing.T) {
 				var got bytes.Buffer
+
 				consumed, written, err := CompressToWriter(&got, &maxChunkReader{data: input, size: readSize}, opts)
 				if err != nil {
 					t.Fatal(err)
 				}
+
 				if consumed != int64(len(input)) || written != int64(len(want)) {
 					t.Fatalf("counts=(%d,%d) want=(%d,%d)", consumed, written, len(input), len(want))
 				}
+
 				if !bytes.Equal(got.Bytes(), want) {
 					t.Fatal("stream output differs from slice literal-only output")
 				}
@@ -343,8 +389,12 @@ func TestCompressSearchLimitBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if len(inside) >= len(outside) {
-		t.Fatalf("larger search limit did not find long-distance matches: inside=%d outside=%d", len(inside), len(outside))
+		t.Fatalf(
+			"larger search limit did not find long-distance matches: inside=%d outside=%d",
+			len(inside), len(outside),
+		)
 	}
 }
 
@@ -366,7 +416,9 @@ func TestCompressOffsetBoundary(t *testing.T) {
 			name: "stream",
 			compress: func(input []byte, opts *CompressOptions) ([]byte, error) {
 				var encoded bytes.Buffer
+
 				_, _, err := CompressToWriter(&encoded, bytes.NewReader(input), opts)
+
 				return encoded.Bytes(), err
 			},
 		},
@@ -385,6 +437,7 @@ func TestCompressOffsetBoundary(t *testing.T) {
 			for _, boundary := range boundaries {
 				t.Run(boundary.name, func(t *testing.T) {
 					input := append(append([]byte(nil), prefix...), boundary.repeated...)
+
 					encoded, err := compressor.compress(input, &CompressOptions{SearchLimit: WindowSize})
 					if err != nil {
 						t.Fatal(err)
@@ -394,20 +447,24 @@ func TestCompressOffsetBoundary(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
+
 					if !bytes.Equal(decoded, input) {
 						t.Fatal("round-trip output differs")
 					}
 
 					offsets := compressedOffsets(encoded, len(input))
 					found := false
+
 					for _, offset := range offsets {
 						if offset == 0 {
 							t.Fatalf("encoder emitted forbidden zero offset; offsets=%v", offsets)
 						}
+
 						if offset == boundary.wantOffset {
 							found = true
 						}
 					}
+
 					if boundary.wantOffset >= 0 && !found {
 						t.Fatalf("encoder did not emit expected offset %d; offsets=%v", boundary.wantOffset, offsets)
 					}
@@ -420,22 +477,26 @@ func TestCompressOffsetBoundary(t *testing.T) {
 // compressedOffsets extracts back-reference offsets from a compressed block.
 func compressedOffsets(encoded []byte, outLen int) []int {
 	var offsets []int
+
 	inputPos := 0
 	produced := 0
 
 	for produced < outLen {
 		flags := encoded[inputPos]
 		inputPos++
+
 		for bit := 0; bit < FlagBits && produced < outLen; bit++ {
 			if (flags>>bit)&1 == 1 {
 				inputPos++
 				produced++
+
 				continue
 			}
 
 			low := int(encoded[inputPos])
 			hi := int(encoded[inputPos+1])
 			inputPos += 2
+
 			offsets = append(offsets, low+((hi&0xf0)<<4))
 			produced += (hi & 0x0f) + MinMatchDefault
 		}
@@ -446,18 +507,22 @@ func compressedOffsets(encoded []byte, outLen int) []int {
 
 func TestCompressUsesOverlapBackrefs(t *testing.T) {
 	input := bytes.Repeat([]byte("A"), 4096)
+
 	encoded, err := Compress(input, DefaultCompressOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	producedOverlap := false
+
 	for _, offset := range compressedOffsets(encoded, len(input)) {
 		if offset < MinMatchDefault {
 			producedOverlap = true
+
 			break
 		}
 	}
+
 	if !producedOverlap {
 		t.Fatal("compressor did not generate an overlapping back-reference")
 	}
@@ -469,6 +534,7 @@ func TestMatchFinderInputLimit(t *testing.T) {
 	if matchFinderInputTooLarge(math.MaxInt32) {
 		t.Fatal("maximum supported input rejected")
 	}
+
 	if strconv.IntSize == 64 && !matchFinderInputTooLarge(int(int64(math.MaxInt32)+1)) {
 		t.Fatal("oversized input accepted")
 	}
@@ -476,6 +542,7 @@ func TestMatchFinderInputLimit(t *testing.T) {
 
 func TestMatchLengthHybridBoundaries(t *testing.T) {
 	const maxLen = MaxMatch
+
 	left := bytes.Repeat([]byte{0x5a}, maxLen)
 
 	for limit := 0; limit <= maxLen; limit++ {
@@ -500,13 +567,16 @@ func TestDecompressBlockLenientModesIgnoreChecksum(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		encoded[len(encoded)-1] ^= 0xff
 
 		opts := &Options{Checksum: checksum, VerifyChecksum: false}
+
 		decoded, consumed, err := DecompressBlock(encoded, len(raw), opts)
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		if consumed != len(encoded) || !bytes.Equal(decoded, raw) {
 			t.Fatalf("lenient decode mismatch: consumed=%d encoded=%d", consumed, len(encoded))
 		}
@@ -527,9 +597,11 @@ func TestDecompressIntoOffsetZeroClearsDestination(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+
 				if consumed != len(encoded) {
 					t.Fatalf("DecompressInto consumed=%d want=%d", consumed, len(encoded))
 				}
+
 				if !bytes.Equal(dst, want) {
 					t.Fatalf("DecompressInto output=%x want=%x", dst, want)
 				}
@@ -538,17 +610,26 @@ func TestDecompressIntoOffsetZeroClearsDestination(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+
 				if blockConsumed != consumed || !bytes.Equal(block, dst) {
-					t.Fatalf("DecompressBlock output=%x consumed=%d; want %x consumed=%d", block, blockConsumed, dst, consumed)
+					t.Fatalf(
+						"DecompressBlock output=%x consumed=%d; want %x consumed=%d",
+						block, blockConsumed, dst, consumed,
+					)
 				}
 
 				var writerOutput bytes.Buffer
+
 				writerConsumed, err := DecompressToWriter(&writerOutput, bytes.NewReader(encoded), outLen, opts)
 				if err != nil {
 					t.Fatal(err)
 				}
+
 				if writerConsumed != int64(consumed) || !bytes.Equal(writerOutput.Bytes(), dst) {
-					t.Fatalf("DecompressToWriter output=%x consumed=%d; want %x consumed=%d", writerOutput.Bytes(), writerConsumed, dst, consumed)
+					t.Fatalf(
+						"DecompressToWriter output=%x consumed=%d; want %x consumed=%d",
+						writerOutput.Bytes(), writerConsumed, dst, consumed,
+					)
 				}
 			})
 		}
@@ -580,18 +661,23 @@ func TestDecompressBlockChecksumModeParity(t *testing.T) {
 						VerifyChecksum: verify,
 					})
 					wantErr := verify && corrupt
+
 					if (err != nil) != wantErr {
 						t.Fatalf("error = %v, wantErr %t", err, wantErr)
 					}
+
 					if consumed != len(input) {
 						t.Fatalf("consumed=%d want=%d", consumed, len(input))
 					}
+
 					if wantErr {
 						if decoded != nil {
 							t.Fatalf("decoded output on checksum error: %x", decoded)
 						}
+
 						return
 					}
+
 					if !bytes.Equal(decoded, raw) {
 						t.Fatalf("decoded output differs from input")
 					}
@@ -619,16 +705,20 @@ func TestStreamDecoderChecksumModes(t *testing.T) {
 					if corrupt {
 						input[len(input)-1] ^= 0xff
 					}
+
 					opts := &Options{Checksum: checksum, VerifyChecksum: verify}
 
 					decoded, consumed, readerErr := DecompressFromReader(bytes.NewReader(input), len(raw), opts)
 					readerWantErr := verify && corrupt
+
 					if (readerErr != nil) != readerWantErr {
 						t.Fatalf("reader error = %v, wantErr %t", readerErr, readerWantErr)
 					}
+
 					if consumed != int64(len(input)) {
 						t.Fatalf("reader consumed=%d want=%d", consumed, len(input))
 					}
+
 					if readerWantErr {
 						if decoded != nil {
 							t.Fatal("reader returned output on checksum error")
@@ -638,14 +728,18 @@ func TestStreamDecoderChecksumModes(t *testing.T) {
 					}
 
 					var out bytes.Buffer
+
 					writerConsumed, writerErr := DecompressToWriter(&out, bytes.NewReader(input), len(raw), opts)
 					writerWantErr := verify && corrupt
+
 					if (writerErr != nil) != writerWantErr {
 						t.Fatalf("writer error = %v, wantErr %t", writerErr, writerWantErr)
 					}
+
 					if writerConsumed != int64(len(input)) {
 						t.Fatalf("writer consumed=%d want=%d", writerConsumed, len(input))
 					}
+
 					if !bytes.Equal(out.Bytes(), raw) {
 						t.Fatal("writer output differs from input")
 					}
@@ -662,6 +756,7 @@ func TestDecompressBlockTruncatedChecksumConsumption(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	encoded = encoded[:len(encoded)-2]
 	checksumStart := len(encoded) - 2
 
@@ -680,6 +775,7 @@ func TestDecompressBlockTruncatedChecksumConsumption(t *testing.T) {
 			if !errors.Is(err, ErrInputTooShort) {
 				t.Fatalf("error=%v want=%v", err, ErrInputTooShort)
 			}
+
 			if consumed != test.consumed {
 				t.Fatalf("consumed=%d want=%d", consumed, test.consumed)
 			}
@@ -695,14 +791,18 @@ func TestDecompressToWriterLenientModesIgnoreChecksum(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		encoded[len(encoded)-1] ^= 0xff
 
 		var out bytes.Buffer
+
 		opts := &Options{Checksum: checksum, VerifyChecksum: false}
+
 		consumed, err := DecompressToWriter(&out, bytes.NewReader(encoded), len(raw), opts)
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		if consumed != int64(len(encoded)) || !bytes.Equal(out.Bytes(), raw) {
 			t.Fatalf("lenient writer decode mismatch: consumed=%d encoded=%d", consumed, len(encoded))
 		}
@@ -714,6 +814,7 @@ func TestDecompressBlockTruncatedLiteralRun(t *testing.T) {
 	if !errors.Is(err, ErrUnexpectedEOFBit) {
 		t.Fatalf("want ErrUnexpectedEOFBit, got %v", err)
 	}
+
 	if consumed != 1 {
 		t.Fatalf("consumed=%d want=1", consumed)
 	}
@@ -721,6 +822,7 @@ func TestDecompressBlockTruncatedLiteralRun(t *testing.T) {
 
 func TestDecompressFromReaderLiteralGroups(t *testing.T) {
 	raw := []byte("abcdefghijk")
+
 	encoded, err := Compress(raw, &CompressOptions{SearchLimit: 0})
 	if err != nil {
 		t.Fatal(err)
@@ -746,9 +848,11 @@ func TestDecompressFromReaderLiteralGroups(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			if consumed != int64(wantConsumed) {
 				t.Fatalf("consumed=%d want=%d", consumed, wantConsumed)
 			}
+
 			if !bytes.Equal(got, want) {
 				t.Fatalf("decoded=%q want=%q", got, want)
 			}
@@ -766,8 +870,18 @@ func TestDecompressFromReaderLiteralGroupEOF(t *testing.T) {
 		wantErr  error
 		consumed int64
 	}{
-		{name: "full-group-eof", data: fullGroup, wantErr: ErrInputTooShort, consumed: int64(len(fullGroup))},
-		{name: "partial-group-eof", data: partialGroup, wantErr: ErrUnexpectedEOFBit, consumed: int64(len(partialGroup))},
+		{
+			name:     "full-group-eof",
+			data:     fullGroup,
+			wantErr:  ErrInputTooShort,
+			consumed: int64(len(fullGroup)),
+		},
+		{
+			name:     "partial-group-eof",
+			data:     partialGroup,
+			wantErr:  ErrUnexpectedEOFBit,
+			consumed: int64(len(partialGroup)),
+		},
 	}
 
 	for _, test := range tests {
@@ -778,6 +892,7 @@ func TestDecompressFromReaderLiteralGroupEOF(t *testing.T) {
 			if !errors.Is(err, test.wantErr) {
 				t.Fatalf("error=%v want=%v", err, test.wantErr)
 			}
+
 			if consumed != test.consumed {
 				t.Fatalf("consumed=%d want=%d", consumed, test.consumed)
 			}
@@ -788,6 +903,7 @@ func TestDecompressFromReaderLiteralGroupEOF(t *testing.T) {
 func TestDecompressToWriterPropagatesWriterError(t *testing.T) {
 	wantErr := errors.New("write failed")
 	raw := bytes.Repeat([]byte("writer failure payload"), 4096)
+
 	encoded, err := Compress(raw, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -797,6 +913,7 @@ func TestDecompressToWriterPropagatesWriterError(t *testing.T) {
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("want writer error, got %v", err)
 	}
+
 	if consumed <= 0 || consumed >= int64(len(encoded)) {
 		t.Fatalf("unexpected consumed bytes after writer failure: %d", consumed)
 	}
@@ -804,16 +921,19 @@ func TestDecompressToWriterPropagatesWriterError(t *testing.T) {
 
 func TestDecompressToWriterHandlesShortReads(t *testing.T) {
 	raw := bytes.Repeat([]byte{0x00, 0x7f, 0x80, 0xff}, 1024)
+
 	encoded, err := Compress(raw, &CompressOptions{SearchLimit: 0})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	var out bytes.Buffer
+
 	consumed, err := DecompressToWriter(&out, bufio.NewReader(&maxChunkReader{data: encoded, size: 1}), len(raw), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if consumed != int64(len(encoded)) || !bytes.Equal(out.Bytes(), raw) {
 		t.Fatalf("consumed=%d encoded=%d equal=%t", consumed, len(encoded), bytes.Equal(out.Bytes(), raw))
 	}
@@ -821,18 +941,22 @@ func TestDecompressToWriterHandlesShortReads(t *testing.T) {
 
 func TestDecompressToWriterStopsAtBlockBoundary(t *testing.T) {
 	raw := bytes.Repeat([]byte("literal block boundary"), 128)
+
 	first, err := Compress(raw, &CompressOptions{SearchLimit: 0})
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	second := []byte("next block sentinel")
 	stream := bytes.NewReader(append(append([]byte(nil), first...), second...))
 
 	var out bytes.Buffer
+
 	consumed, err := DecompressToWriter(&out, stream, len(raw), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if consumed != int64(len(first)) || !bytes.Equal(out.Bytes(), raw) {
 		t.Fatalf("consumed=%d first=%d equal=%t", consumed, len(first), bytes.Equal(out.Bytes(), raw))
 	}
@@ -841,6 +965,7 @@ func TestDecompressToWriterStopsAtBlockBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if !bytes.Equal(remaining, second) {
 		t.Fatalf("remaining stream differs: got=%q want=%q", remaining, second)
 	}
@@ -851,20 +976,24 @@ func TestDecompressToWriterNonOverlapBackrefAcrossWindowWrap(t *testing.T) {
 	for i := range prefix {
 		prefix[i] = byte(i)
 	}
+
 	encoded, err := Compress(prefix, &CompressOptions{SearchLimit: 0})
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	encoded = encoded[:len(encoded)-4]
 	encoded = append(encoded, 0x00, 0xf8, 0xff)
 	want := append(append([]byte(nil), prefix...), prefix[:MaxMatch]...)
 	encoded = appendChecksum(encoded, want, ChecksumUnsigned)
 
 	var out bytes.Buffer
+
 	consumed, err := DecompressToWriter(&out, bytes.NewReader(encoded), len(want), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if consumed != int64(len(encoded)) || !bytes.Equal(out.Bytes(), want) {
 		t.Fatalf("consumed=%d encoded=%d equal=%t", consumed, len(encoded), bytes.Equal(out.Bytes(), want))
 	}
@@ -872,28 +1001,35 @@ func TestDecompressToWriterNonOverlapBackrefAcrossWindowWrap(t *testing.T) {
 
 func TestDecompressToWriterOverlapAcrossFlushBoundary(t *testing.T) {
 	const flushThreshold = WindowSize + streamWriteBufferSize
+
 	prefixLen := flushThreshold - 5
 	prefix := bytes.Repeat([]byte{'A'}, prefixLen)
 	payload := make([]byte, 0, prefixLen+prefixLen/FlagBits+8)
+
 	for start := 0; start < prefixLen; {
 		count := min(prefixLen-start, FlagBits)
 		flag := byte((1 << count) - 1)
+
 		if count == FlagBits {
 			flag = 0xff
 		}
+
 		payload = append(payload, flag)
 		payload = append(payload, prefix[start:start+count]...)
 		start += count
 	}
+
 	payload = append(payload, 0x01, 0x0f)
 	want := append(append([]byte(nil), prefix...), bytes.Repeat([]byte{'A'}, MaxMatch)...)
 	encoded := appendChecksum(payload, want, ChecksumUnsigned)
 
 	var out bytes.Buffer
+
 	consumed, err := DecompressToWriter(&out, bytes.NewReader(encoded), len(want), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if consumed != int64(len(encoded)) || !bytes.Equal(out.Bytes(), want) {
 		t.Fatalf("consumed=%d encoded=%d equal=%t", consumed, len(encoded), bytes.Equal(out.Bytes(), want))
 	}
@@ -901,12 +1037,14 @@ func TestDecompressToWriterOverlapAcrossFlushBoundary(t *testing.T) {
 
 func TestDecompressToWriterOverlapAcrossWindowWrap(t *testing.T) {
 	want, encoded := makeWindowWrapBackrefBlock(benchmarkCorpusSize)
+
 	var out bytes.Buffer
 
 	consumed, err := DecompressToWriter(&out, bytes.NewReader(encoded), len(want), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if consumed != int64(len(encoded)) || !bytes.Equal(out.Bytes(), want) {
 		t.Fatalf("consumed=%d encoded=%d equal=%t", consumed, len(encoded), bytes.Equal(out.Bytes(), want))
 	}
@@ -941,10 +1079,13 @@ func (reader *maxChunkByteReader) Read(p []byte) (int, error) {
 // ReadByte reads one byte from the limited-size reader.
 func (reader *maxChunkByteReader) ReadByte() (byte, error) {
 	var b [1]byte
+
 	n, err := reader.Read(b[:])
+
 	if n == 1 {
 		return b[0], nil
 	}
+
 	if err == nil {
 		return 0, io.EOF
 	}
@@ -966,6 +1107,7 @@ func (reader *eofByteReader) Read(p []byte) (int, error) {
 
 	n := copy(p, reader.data[reader.pos:])
 	reader.pos += n
+
 	if reader.pos == len(reader.data) {
 		return n, io.EOF
 	}
@@ -993,6 +1135,7 @@ func (reader *maxChunkReader) Read(p []byte) (int, error) {
 
 	n := copy(p[:min(len(p), reader.size)], reader.data[reader.pos:])
 	reader.pos += n
+
 	return n, nil
 }
 
@@ -1007,7 +1150,9 @@ func (noProgressReader) Read([]byte) (int, error) {
 // appendChecksum appends the checksum for output to an encoded payload.
 func appendChecksum(payload, output []byte, mode ChecksumMode) []byte {
 	encoded := append([]byte(nil), payload...)
+
 	var checksum int32
+
 	if mode == ChecksumSigned {
 		checksum = sumSigned(output)
 	} else {
@@ -1015,6 +1160,8 @@ func appendChecksum(payload, output []byte, mode ChecksumMode) []byte {
 	}
 
 	var checksumBytes [4]byte
+
 	binary.LittleEndian.PutUint32(checksumBytes[:], uint32(checksum))
+
 	return append(encoded, checksumBytes[:]...)
 }

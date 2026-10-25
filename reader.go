@@ -4,7 +4,10 @@
 
 package lzss
 
-import "io"
+import (
+	"errors"
+	"io"
+)
 
 // ByteReader is the input contract for block decoders.
 // Callers control buffering by passing a buffered reader when read-ahead is needed.
@@ -37,14 +40,16 @@ func (r *countingByteReader) readFull(p []byte) error {
 	for len(p) > 0 {
 		n, err := r.Read(p)
 		p = p[n:]
+
 		if len(p) == 0 {
 			return nil
 		}
 
 		if err != nil {
-			if err == io.EOF && len(p) > 0 {
+			if errors.Is(err, io.EOF) && len(p) > 0 {
 				return io.ErrUnexpectedEOF
 			}
+
 			return err
 		}
 

@@ -59,6 +59,7 @@ func AppendCompress(dst, src []byte, opts *CompressOptions) ([]byte, error) {
 	if err != nil {
 		return dst, err
 	}
+
 	if len(src) == 0 {
 		return dst, ErrEmptyInput
 	}
@@ -69,7 +70,9 @@ func AppendCompress(dst, src []byte, opts *CompressOptions) ([]byte, error) {
 	}
 
 	signed := normalized.checksum == ChecksumSigned
+
 	var crc int32
+
 	if signed {
 		crc = sumSigned(src)
 	} else {
@@ -81,11 +84,14 @@ func AppendCompress(dst, src []byte, opts *CompressOptions) ([]byte, error) {
 	if cap(dst)-len(dst) < bufCap {
 		grown := make([]byte, len(dst), len(dst)+bufCap)
 		copy(grown, dst)
+
 		dst = grown
 	}
+
 	out := dst
 
 	var flagByte byte
+
 	bitCount := 0
 	flagPos := -1
 
@@ -93,6 +99,7 @@ func AppendCompress(dst, src []byte, opts *CompressOptions) ([]byte, error) {
 		if flagPos >= 0 {
 			out[flagPos] = flagByte
 		}
+
 		flagByte = 0
 		bitCount = 0
 	}
@@ -102,6 +109,7 @@ func AppendCompress(dst, src []byte, opts *CompressOptions) ([]byte, error) {
 	}
 
 	startChunk()
+
 	minMatch := normalized.minMatchLength
 
 	// If search limit is 0, we don't need to search for matches.
@@ -109,11 +117,13 @@ func AppendCompress(dst, src []byte, opts *CompressOptions) ([]byte, error) {
 		// Fast path for literals only (no match search window needed).
 		for i := range src {
 			flagByte |= 1 << bitCount
+
 			out = append(out, src[i])
 
 			bitCount++
 			if bitCount == FlagBits {
 				writeFlags()
+
 				if i+1 < len(src) {
 					startChunk()
 				}
@@ -126,6 +136,7 @@ func AppendCompress(dst, src []byte, opts *CompressOptions) ([]byte, error) {
 
 		buf := make([]byte, 4)
 		binary.LittleEndian.PutUint32(buf, uint32(crc)) // #nosec G115 -- store checksum bit pattern
+
 		out = append(out, buf...)
 
 		return out, nil
@@ -133,34 +144,43 @@ func AppendCompress(dst, src []byte, opts *CompressOptions) ([]byte, error) {
 
 	finder := new(matchFinder)
 	i := 0
+
 	for i < len(src) {
 		bestLen, bestOff := finder.find(src, i, limit, minMatch)
 
 		if bestLen >= minMatch {
-			// Encode back-reference: LE 16-bit = [offset_lo8, (offset_hi4<<4)|(length-minMatch)]; length minMatch..minMatch+15.
+			// Encode back-reference: LE 16-bit = [offset_lo8, (offset_hi4<<4)|(length-minMatch)];
+			// length minMatch..minMatch+15.
 			offset := bestOff
 			length := bestLen
 			maxEncLen := minMatch + 15
+
 			if length > maxEncLen {
 				length = maxEncLen
 			}
+
 			low := offset & 0xFF
 			hi4 := (offset & 0x0F00) << 4
 			pLen := (length - minMatch) << 8
 			pointer := uint16(hi4 | low | pLen) // #nosec G115
 			out = append(out, byte(pointer&0xFF), byte(pointer>>8))
+
 			finder.insertRange(src, i, length, minMatch)
+
 			i += length
 		} else {
 			flagByte |= 1 << bitCount
+
 			out = append(out, src[i])
 			finder.insert(src, i, minMatch)
+
 			i++
 		}
 
 		bitCount++
 		if bitCount == FlagBits {
 			writeFlags()
+
 			if i < len(src) {
 				startChunk()
 			}
@@ -173,6 +193,7 @@ func AppendCompress(dst, src []byte, opts *CompressOptions) ([]byte, error) {
 
 	buf := make([]byte, 4)
 	binary.LittleEndian.PutUint32(buf, uint32(crc)) // #nosec G115 -- store checksum bit pattern
+
 	out = append(out, buf...)
 
 	return out, nil
@@ -195,9 +216,11 @@ func (finder *matchFinder) find(src []byte, pos, limit, minMatch int) (int, int)
 		if offset > limit {
 			break
 		}
+
 		candidateMaxLen := maxLen
 		if candidateMaxLen <= bestLen {
 			candidate = int(finder.chain[candidate&windowMask]) - 1
+
 			continue
 		}
 
@@ -206,6 +229,7 @@ func (finder *matchFinder) find(src []byte, pos, limit, minMatch int) (int, int)
 			if length > bestLen {
 				bestLen = length
 				bestOff = offset
+
 				if bestLen == maxLen {
 					break
 				}
@@ -240,9 +264,11 @@ func (finder *matchFinder) insert(src []byte, pos, minMatch int) {
 func matchHash(src []byte, pos, minMatch int) int {
 	prefix := src[pos:]
 	hash := uint32(prefix[0]) | uint32(prefix[1])<<8
+
 	if minMatch > MinMatch2 {
 		hash |= uint32(prefix[2]) << 16
 	}
+
 	hash *= 0x1e35a7bd
 
 	return int(hash >> (32 - sliceMatchHashBits))
@@ -254,6 +280,7 @@ func matchHashPrefix(prefix []byte, minMatch int) int {
 	if minMatch > MinMatch2 {
 		hash |= uint32(prefix[2]) << 16
 	}
+
 	hash *= 0x1e35a7bd
 
 	return int(hash >> (32 - matchHashBits))
@@ -262,6 +289,7 @@ func matchHashPrefix(prefix []byte, minMatch int) int {
 // matchLength returns the common prefix length capped at maxLen.
 func matchLength(left, right []byte, maxLen int) int {
 	length := 0
+
 	if maxLen >= 8 {
 		difference := binary.LittleEndian.Uint64(left[:8]) ^ binary.LittleEndian.Uint64(right[:8])
 		if difference != 0 {
@@ -278,7 +306,11 @@ func matchLength(left, right []byte, maxLen int) int {
 	}
 
 	for length+8 <= maxLen {
-		difference := binary.LittleEndian.Uint64(left[length:length+8]) ^ binary.LittleEndian.Uint64(right[length:length+8])
+		difference := binary.LittleEndian.Uint64(
+			left[length:length+8],
+		) ^ binary.LittleEndian.Uint64(
+			right[length:length+8],
+		)
 		if difference != 0 {
 			return length + bits.TrailingZeros64(difference)/8
 		}

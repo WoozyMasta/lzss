@@ -40,13 +40,16 @@ func FuzzRoundTripAllPaths(f *testing.F) {
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			assertDecodePathsEqual(t, input, encoded, decompressOpts)
 
 			var streamEncoded bytes.Buffer
+
 			_, _, err = CompressToWriter(&streamEncoded, bytes.NewReader(input), compressOpts)
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			assertDecodePathsEqual(t, input, streamEncoded.Bytes(), decompressOpts)
 		}
 	})
@@ -69,21 +72,26 @@ func FuzzDecodePathParity(f *testing.F) {
 
 		sliceOut, sliceConsumed, sliceErr := DecompressBlock(encoded, outLen, opts)
 		readerOut, readerConsumed, readerErr := DecompressFromReader(bytes.NewReader(encoded), outLen, opts)
+
 		if (sliceErr == nil) != (readerErr == nil) {
 			t.Fatalf("decode result differs: slice=%v reader=%v", sliceErr, readerErr)
 		}
+
 		if sliceErr != nil {
 			return
 		}
+
 		if sliceConsumed != int(readerConsumed) || !bytes.Equal(sliceOut, readerOut) {
 			t.Fatalf("successful decode differs: slice=%d reader=%d", sliceConsumed, readerConsumed)
 		}
 
 		var writerOut bytes.Buffer
+
 		writerConsumed, writerErr := DecompressToWriter(&writerOut, bytes.NewReader(encoded), outLen, opts)
 		if writerErr != nil {
 			t.Fatalf("writer decode failed after successful slice decode: %v", writerErr)
 		}
+
 		if sliceConsumed != int(writerConsumed) || !bytes.Equal(sliceOut, writerOut.Bytes()) {
 			t.Fatalf("writer decode differs: slice=%d writer=%d", sliceConsumed, writerConsumed)
 		}
@@ -98,6 +106,7 @@ func assertDecodePathsEqual(t *testing.T, want, encoded []byte, opts *Options) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if consumed != len(encoded) || !bytes.Equal(got, want) {
 		t.Fatalf("slice decode mismatch: consumed=%d encoded=%d", consumed, len(encoded))
 	}
@@ -106,15 +115,18 @@ func assertDecodePathsEqual(t *testing.T, want, encoded []byte, opts *Options) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if consumed64 != int64(len(encoded)) || !bytes.Equal(got, want) {
 		t.Fatalf("reader decode mismatch: consumed=%d encoded=%d", consumed64, len(encoded))
 	}
 
 	var streamOut bytes.Buffer
+
 	consumed64, err = DecompressToWriter(&streamOut, bytes.NewReader(encoded), len(want), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if consumed64 != int64(len(encoded)) || !bytes.Equal(streamOut.Bytes(), want) {
 		t.Fatalf("writer decode mismatch: consumed=%d encoded=%d", consumed64, len(encoded))
 	}

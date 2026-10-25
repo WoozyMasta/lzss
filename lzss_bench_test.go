@@ -34,7 +34,13 @@ func newBenchmarkCorpora() []benchmarkCorpus {
 	}
 
 	return []benchmarkCorpus{
-		{name: "text", data: bytes.Repeat([]byte("Lorem ipsum dolor sit amet, consectetur adipiscing elit. "), 1150)[:benchmarkCorpusSize]},
+		{
+			name: "text",
+			data: bytes.Repeat(
+				[]byte("Lorem ipsum dolor sit amet, consectetur adipiscing elit. "),
+				1150,
+			)[:benchmarkCorpusSize],
+		},
 		{name: "repetitive", data: bytes.Repeat([]byte("A"), benchmarkCorpusSize)},
 		{name: "periodic-ab", data: repeatPattern([]byte("AB"), benchmarkCorpusSize)},
 		{name: "periodic-abc", data: repeatPattern([]byte("ABC"), benchmarkCorpusSize)},
@@ -68,6 +74,7 @@ func makeShortRuns(length int) []byte {
 func newHashAdversarialCorpus(length int) []byte {
 	data := make([]byte, length)
 	values := rand.New(rand.NewSource(17))
+
 	for index := 0; index+1 < len(data); index += 2 {
 		data[index] = byte(values.Intn(16) << 4)
 		data[index+1] = 0x55
@@ -86,22 +93,27 @@ func makeWindowWrapBackrefBlock(outLen int) ([]byte, []byte) {
 	raw := repeatPattern([]byte("ABCDEFGH"), outLen)
 	payload := make([]byte, 0, outLen)
 	produced := 0
+
 	for produced < outLen {
 		flagPos := len(payload)
 		payload = append(payload, 0)
+
 		var flags byte
 
 		for bit := 0; bit < FlagBits && produced < outLen; bit++ {
 			if produced < WindowSize {
 				flags |= 1 << bit
+
 				payload = append(payload, raw[produced])
 				produced++
+
 				continue
 			}
 
 			payload = append(payload, 8, MaxMatch-MinMatchDefault)
 			produced += MaxMatch
 		}
+
 		payload[flagPos] = flags
 	}
 

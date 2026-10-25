@@ -43,6 +43,7 @@ type streamMatchFinder struct {
 func (writer *countingWriter) Write(p []byte) (int, error) {
 	n, err := writer.base.Write(p)
 	writer.count += int64(n)
+
 	if err == nil && n < len(p) {
 		err = io.ErrShortWrite
 	}
@@ -72,6 +73,7 @@ func (source *compressByteSource) readByte() (byte, error) {
 	b := source.buf[source.pos]
 	source.pos++
 	source.count++
+
 	return b, nil
 }
 
@@ -86,6 +88,7 @@ func (source *compressByteSource) refill() error {
 		if !errors.Is(err, io.EOF) {
 			source.pendingErr = nil
 		}
+
 		if errors.Is(err, io.EOF) {
 			return io.EOF
 		}
@@ -98,6 +101,7 @@ func (source *compressByteSource) refill() error {
 		source.pos = 0
 		source.n = n
 		source.pendingErr = err
+
 		if source.signed {
 			source.checksum += sumSigned(source.buf[:n])
 		} else {
@@ -106,6 +110,7 @@ func (source *compressByteSource) refill() error {
 
 		return nil
 	}
+
 	if err != nil {
 		if errors.Is(err, io.EOF) {
 			return io.EOF
@@ -123,6 +128,7 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 	if dst == nil {
 		return 0, 0, ErrNilWriter
 	}
+
 	if src == nil {
 		return 0, 0, ErrNilReader
 	}
@@ -131,6 +137,7 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 	if err != nil {
 		return 0, 0, err
 	}
+
 	if normalized.searchLimit <= 0 {
 		return compressLiteralsToWriter(dst, src, normalized.checksum)
 	}
@@ -146,8 +153,11 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 	countingWriter := &countingWriter{base: dst}
 	lookaheadSize := MaxMatch + minMatch - 1
 	lookahead := make([]byte, 0, lookaheadSize)
-	var sourceErr error
-	var streamPos int64
+
+	var (
+		sourceErr error
+		streamPos int64
+	)
 
 	// fillLookahead reads until window reaches MaxMatch or source EOF.
 	fillLookahead := func() error {
@@ -156,6 +166,7 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 			lookahead = lookahead[:cap(lookahead)]
 			n, readErr := source.read(lookahead[oldLen:])
 			lookahead = lookahead[:oldLen+n]
+
 			if errors.Is(readErr, io.EOF) {
 				return nil
 			}
@@ -163,6 +174,7 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 			if readErr != nil {
 				if len(lookahead) > 0 || streamPos > 0 {
 					sourceErr = readErr
+
 					return nil
 				}
 
@@ -176,6 +188,7 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 	if err := fillLookahead(); err != nil {
 		return source.count, countingWriter.count, err
 	}
+
 	if len(lookahead) == 0 {
 		return 0, 0, ErrEmptyInput
 	}
@@ -193,8 +206,10 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 		}
 
 		finder.insertRange(lookahead, streamPos, n, minMatch)
+
 		streamPos += int64(n)
 		copy(lookahead, lookahead[n:])
+
 		lookahead = lookahead[:len(lookahead)-n]
 	}
 
@@ -223,14 +238,17 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 		flagByte = 0
 		bitCount = 0
 		chunk = chunk[:1]
+
 		return nil
 	}
 
 	// emitLiteral appends literal token into current chunk.
 	emitLiteral := func(b byte) error {
 		flagByte |= 1 << bitCount
+
 		chunk = append(chunk, b)
 		bitCount++
+
 		if bitCount == FlagBits {
 			return flushChunk()
 		}
@@ -251,6 +269,7 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 		pointer := uint16(hi4 | low | pLen) // #nosec G115
 		chunk = append(chunk, byte(pointer&0xFF), byte(pointer>>8))
 		bitCount++
+
 		if bitCount == FlagBits {
 			return flushChunk()
 		}
@@ -271,6 +290,7 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 			}
 
 			advance(bestLen)
+
 			if err := fillLookahead(); err != nil {
 				return source.count, countingWriter.count, err
 			}
@@ -280,6 +300,7 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 			}
 
 			advance(1)
+
 			if sourceErr == nil {
 				b, readErr := source.readByte()
 				if readErr == nil {
@@ -294,12 +315,18 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 	if err := flushChunk(); err != nil {
 		return source.count, countingWriter.count, err
 	}
+
 	if sourceErr != nil {
 		return source.count, countingWriter.count, sourceErr
 	}
 
 	var checksumBytes [4]byte
-	binary.LittleEndian.PutUint32(checksumBytes[:], uint32(source.checksum)) // #nosec G115 -- store checksum bit pattern
+
+	binary.LittleEndian.PutUint32(
+		checksumBytes[:],
+		uint32(source.checksum),
+	) // #nosec G115 -- store checksum bit pattern
+
 	if _, err := countingWriter.Write(checksumBytes[:]); err != nil {
 		return source.count, countingWriter.count, err
 	}
@@ -318,12 +345,15 @@ func compressLiteralsToWriter(dst io.Writer, src io.Reader, checksumMode Checksu
 	written := int64(0)
 	carryLen := 0
 	outputPos := 0
+
 	var checksum int32
+
 	signed := checksumMode == ChecksumSigned
 
 	write := func(data []byte) error {
 		n, err := dst.Write(data)
 		written += int64(n)
+
 		if err == nil && n < len(data) {
 			return io.ErrShortWrite
 		}
@@ -341,6 +371,7 @@ func compressLiteralsToWriter(dst io.Writer, src io.Reader, checksumMode Checksu
 		}
 
 		outputPos = 0
+
 		return nil
 	}
 
@@ -348,6 +379,7 @@ func compressLiteralsToWriter(dst io.Writer, src io.Reader, checksumMode Checksu
 		if carryLen == 0 {
 			return nil
 		}
+
 		if len(output)-outputPos < 1+carryLen {
 			if err := flushOutput(); err != nil {
 				return err
@@ -357,8 +389,10 @@ func compressLiteralsToWriter(dst io.Writer, src io.Reader, checksumMode Checksu
 		output[outputPos] = byte((1 << carryLen) - 1)
 		outputPos++
 		copy(output[outputPos:outputPos+carryLen], input[:carryLen])
+
 		outputPos += carryLen
 		carryLen = 0
+
 		return nil
 	}
 
@@ -385,6 +419,7 @@ func compressLiteralsToWriter(dst io.Writer, src io.Reader, checksumMode Checksu
 				output[outputPos] = 0xff
 				outputPos++
 				copy(output[outputPos:outputPos+FlagBits], input[pos:pos+FlagBits])
+
 				outputPos += FlagBits
 			}
 		}
@@ -397,6 +432,7 @@ func compressLiteralsToWriter(dst io.Writer, src io.Reader, checksumMode Checksu
 				if err := writeCarry(); err != nil {
 					return inputCount, written, err
 				}
+
 				if err := flushOutput(); err != nil {
 					return inputCount, written, err
 				}
@@ -419,12 +455,18 @@ func compressLiteralsToWriter(dst io.Writer, src io.Reader, checksumMode Checksu
 			if err := writeCarry(); err != nil {
 				return inputCount, written, err
 			}
+
 			if err := flushOutput(); err != nil {
 				return inputCount, written, err
 			}
 
 			var checksumBytes [4]byte
-			binary.LittleEndian.PutUint32(checksumBytes[:], uint32(checksum)) // #nosec G115 -- store checksum bit pattern
+
+			binary.LittleEndian.PutUint32(
+				checksumBytes[:],
+				uint32(checksum),
+			) // #nosec G115 -- store checksum bit pattern
+
 			if err := write(checksumBytes[:]); err != nil {
 				return inputCount, written, err
 			}
@@ -436,6 +478,7 @@ func compressLiteralsToWriter(dst io.Writer, src io.Reader, checksumMode Checksu
 			if err := writeCarry(); err != nil {
 				return inputCount, written, err
 			}
+
 			if err := flushOutput(); err != nil {
 				return inputCount, written, err
 			}
@@ -469,20 +512,26 @@ func (finder *streamMatchFinder) find(
 		if distance > int64(limit) {
 			break
 		}
+
 		offset := int(distance)
 		candidateMaxLen := maxLen
+
 		if candidateMaxLen <= bestLen {
 			candidate = finder.chain[int(candidate)&windowMask] - 1
+
 			continue
 		}
 
 		historyStart := (historyPos - offset) & windowMask
 		matchByte := history[(historyStart+bestLen)&windowMask]
+
 		if bestLen >= offset {
 			matchByte = lookahead[bestLen-offset]
 		}
+
 		if bestLen == 0 || matchByte == lookahead[bestLen] {
 			var length int
+
 			if offset >= candidateMaxLen {
 				length = streamMatchLength(history, historyStart, lookahead, candidateMaxLen)
 			} else {
@@ -492,6 +541,7 @@ func (finder *streamMatchFinder) find(
 			if length > bestLen {
 				bestLen = length
 				bestOff = offset
+
 				if bestLen == maxLen {
 					break
 				}
@@ -508,6 +558,7 @@ func (finder *streamMatchFinder) find(
 func streamMatchLength(history []byte, historyStart int, lookahead []byte, maxLen int) int {
 	firstLen := min(maxLen, len(history)-historyStart)
 	matched := matchLength(history[historyStart:], lookahead, firstLen)
+
 	if matched != firstLen {
 		return matched
 	}
@@ -515,6 +566,7 @@ func streamMatchLength(history []byte, historyStart int, lookahead []byte, maxLe
 	if firstLen < maxLen {
 		wrappedLen := maxLen - firstLen
 		matched = matchLength(history, lookahead[firstLen:], wrappedLen)
+
 		if matched != wrappedLen {
 			return firstLen + matched
 		}
@@ -528,6 +580,7 @@ func streamOverlapMatchLength(history []byte, historyStart, offset int, lookahea
 	historyLen := min(offset, maxLen)
 	firstLen := min(historyLen, len(history)-historyStart)
 	matched := matchLength(history[historyStart:], lookahead, firstLen)
+
 	if matched != firstLen {
 		return matched
 	}
@@ -535,6 +588,7 @@ func streamOverlapMatchLength(history []byte, historyStart, offset int, lookahea
 	if firstLen < historyLen {
 		wrappedLen := historyLen - firstLen
 		matched = matchLength(history, lookahead[firstLen:], wrappedLen)
+
 		if matched != wrappedLen {
 			return firstLen + matched
 		}
@@ -571,6 +625,7 @@ func writeFullOnce(writer io.Writer, p []byte) error {
 	if err != nil {
 		return err
 	}
+
 	if n < len(p) {
 		return io.ErrShortWrite
 	}

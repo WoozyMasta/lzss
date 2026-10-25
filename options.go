@@ -70,9 +70,11 @@ func normalizeOptions(opts *Options) (normalizedOptions, error) {
 	if minMatch == 0 {
 		minMatch = MinMatchDefault
 	}
+
 	if minMatch != MinMatch2 && minMatch != MinMatchDefault {
 		return normalizedOptions{}, ErrInvalidMinMatchLength
 	}
+
 	if opts.Checksum != ChecksumUnsigned && opts.Checksum != ChecksumSigned {
 		return normalizedOptions{}, ErrInvalidChecksumMode
 	}
@@ -94,9 +96,11 @@ func normalizeCompressOptions(opts *CompressOptions) (normalizedCompressOptions,
 	if minMatch == 0 {
 		minMatch = MinMatchDefault
 	}
+
 	if minMatch != MinMatch2 && minMatch != MinMatchDefault {
 		return normalizedCompressOptions{}, ErrInvalidMinMatchLength
 	}
+
 	if opts.Checksum != ChecksumUnsigned && opts.Checksum != ChecksumSigned {
 		return normalizedCompressOptions{}, ErrInvalidChecksumMode
 	}

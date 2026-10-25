@@ -6,6 +6,7 @@ package lzss
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 )
@@ -21,6 +22,7 @@ func Decompress(src []byte, outLen int, opts *Options) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	out, consumed, err := decompressFromSlice(src, outLen, normalized)
 	if err != nil {
 		return nil, err
@@ -74,6 +76,7 @@ func DecompressFromReader(r ByteReader, outLen int, opts *Options) ([]byte, int6
 	if err != nil {
 		return nil, 0, err
 	}
+
 	normalized, err := normalizeOptions(opts)
 	if err != nil {
 		return nil, 0, err
@@ -95,6 +98,7 @@ func DecompressNFromReader(r ByteReader, outLens []int, opts *Options) ([][]byte
 	if err != nil {
 		return nil, 0, err
 	}
+
 	normalized, err := normalizeOptions(opts)
 	if err != nil {
 		return nil, 0, err
@@ -125,12 +129,14 @@ func DecompressUntilEOF(r ByteReader, nextOutLen func() (int, bool), opts *Optio
 	if err != nil {
 		return nil, 0, err
 	}
+
 	normalized, err := normalizeOptions(opts)
 	if err != nil {
 		return nil, 0, err
 	}
 
 	var blocks [][]byte
+
 	for i := 0; ; i++ {
 		outLen, ok := nextOutLen()
 		if !ok {
@@ -174,7 +180,7 @@ func decompressFromByteReader(r *countingByteReader, outLen int, opts normalized
 	readByte := func(eofErr error) (byte, error) {
 		b, err := r.ReadByte()
 		if err != nil {
-			if err == io.EOF {
+			if errors.Is(err, io.EOF) {
 				return 0, eofErr
 			}
 
@@ -194,7 +200,7 @@ func decompressFromByteReader(r *countingByteReader, outLen int, opts normalized
 		if flagByte == 0xff && outLen-pos >= FlagBits {
 			literals := out[pos : pos+FlagBits]
 			if err := r.readFull(literals); err != nil {
-				if err == io.EOF || err == io.ErrUnexpectedEOF {
+				if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 					return nil, ErrUnexpectedEOFBit
 				}
 
@@ -202,6 +208,7 @@ func decompressFromByteReader(r *countingByteReader, outLen int, opts normalized
 			}
 
 			pos += FlagBits
+
 			continue
 		}
 
@@ -225,6 +232,7 @@ func decompressFromByteReader(r *countingByteReader, outLen int, opts normalized
 				if err != nil {
 					return nil, err
 				}
+
 				hi, err := readByte(ErrUnexpectedEOFBit)
 				if err != nil {
 					return nil, err
@@ -236,9 +244,11 @@ func decompressFromByteReader(r *countingByteReader, outLen int, opts normalized
 				hi4 := int((pointer & 0xF000) >> 12)
 				offset := low8 + (hi4 << 8)
 				length := int((pointer&0x0F00)>>8) + minMatch
+
 				if offset == 0 {
 					need := min(length, outLen-pos)
 					clear(out[pos : pos+need])
+
 					pos += need
 
 					continue
@@ -251,9 +261,11 @@ func decompressFromByteReader(r *countingByteReader, outLen int, opts normalized
 				if rpos < 0 {
 					fillCount := min(-rpos, need)
 					endFill := min(pos+fillCount, outLen)
+
 					for j := pos; j < endFill; j++ {
 						out[j] = Filler
 					}
+
 					pos += fillCount
 					need -= fillCount
 					rpos = 0
@@ -264,6 +276,7 @@ func decompressFromByteReader(r *countingByteReader, outLen int, opts normalized
 					if pos+need > outLen {
 						need = outLen - pos
 					}
+
 					// Overlapping back-ref (offset < need): must copy byte-by-byte so each written byte
 					// is visible to the next read (RLE-like). copy(dst, src) does not handle overlap.
 					if offset < need {
@@ -272,6 +285,7 @@ func decompressFromByteReader(r *countingByteReader, outLen int, opts normalized
 						srcSpan := out[rpos : rpos+need]
 						copy(out[pos:pos+need], srcSpan)
 					}
+
 					pos += need
 				}
 			}
@@ -287,13 +301,16 @@ func decompressFromByteReader(r *countingByteReader, outLen int, opts normalized
 	}
 
 	var checksumBytes [4]byte
+
 	for i := range 4 {
 		b, err := readByte(ErrInputTooShort)
 		if err != nil {
 			return nil, err
 		}
+
 		checksumBytes[i] = b
 	}
+
 	readCrc := binary.LittleEndian.Uint32(checksumBytes[:])
 
 	if opts.verifyChecksum {
@@ -323,6 +340,7 @@ func decompressFromSlice(src []byte, outLen int, opts normalizedOptions) ([]byte
 	}
 
 	out := make([]byte, outLen)
+
 	consumed, err := decompressInto(out, src, opts)
 	if err != nil {
 		return nil, consumed, err
@@ -346,13 +364,19 @@ func decompressInto(dst, src []byte, opts normalizedOptions) (int, error) {
 		calcChecksum := sumSigned(dst)
 		// #nosec G115 -- stored checksum is the signed sum's two's-complement bit pattern.
 		if calcChecksum != int32(storedChecksum) {
-			return consumed, fmt.Errorf("checksum mismatch (signed): got=0x%x expected=0x%x", uint32(calcChecksum), storedChecksum)
+			return consumed, fmt.Errorf(
+				"checksum mismatch (signed): got=0x%x expected=0x%x",
+				uint32(calcChecksum), storedChecksum,
+			)
 		}
 	} else {
 		// #nosec G115 -- compare the unsigned sum's two's-complement bit pattern.
 		calcChecksum := uint32(sumUnsigned(dst))
 		if calcChecksum != storedChecksum {
-			return consumed, fmt.Errorf("checksum mismatch (unsigned): got=0x%x expected=0x%x", calcChecksum, storedChecksum)
+			return consumed, fmt.Errorf(
+				"checksum mismatch (unsigned): got=0x%x expected=0x%x",
+				calcChecksum, storedChecksum,
+			)
 		}
 	}
 
@@ -381,8 +405,10 @@ func decompressFromSliceCore(out, src []byte, minMatch int, verifyChecksum bool)
 
 			literals := src[inPos : inPos+FlagBits]
 			copy(out[pos:pos+FlagBits], literals)
+
 			inPos += FlagBits
 			pos += FlagBits
+
 			continue
 		}
 
@@ -399,6 +425,7 @@ func decompressFromSliceCore(out, src []byte, minMatch int, verifyChecksum bool)
 				out[pos] = src[inPos]
 				inPos++
 				pos++
+
 				continue
 			}
 
@@ -417,6 +444,7 @@ func decompressFromSliceCore(out, src []byte, minMatch int, verifyChecksum bool)
 			if offset == 0 {
 				need := min(length, outLen-pos)
 				clear(out[pos : pos+need])
+
 				pos += need
 
 				continue
@@ -429,9 +457,11 @@ func decompressFromSliceCore(out, src []byte, minMatch int, verifyChecksum bool)
 			if rpos < 0 {
 				fillCount := min(-rpos, need)
 				endFill := min(pos+fillCount, outLen)
+
 				for j := pos; j < endFill; j++ {
 					out[j] = Filler
 				}
+
 				pos += fillCount
 				need -= fillCount
 				rpos = 0
@@ -442,6 +472,7 @@ func decompressFromSliceCore(out, src []byte, minMatch int, verifyChecksum bool)
 				if pos+need > outLen {
 					need = outLen - pos
 				}
+
 				// Overlapping back-ref (offset < need): must copy byte-by-byte so each written byte
 				// is visible to the next read (RLE-like). copy(dst, src) does not handle overlap.
 				if offset < need {
@@ -450,12 +481,14 @@ func decompressFromSliceCore(out, src []byte, minMatch int, verifyChecksum bool)
 					srcSpan := out[rpos : rpos+need]
 					copy(out[pos:pos+need], srcSpan)
 				}
+
 				pos += need
 			}
 		}
 	}
 
 	var checksumBytes [4]byte
+
 	if verifyChecksum {
 		// Strict mode historically consumed available checksum bytes before reporting truncation.
 		for i := range checksumBytes {
@@ -473,6 +506,7 @@ func decompressFromSliceCore(out, src []byte, minMatch int, verifyChecksum bool)
 		}
 
 		copy(checksumBytes[:], src[inPos:inPos+len(checksumBytes)])
+
 		inPos += len(checksumBytes)
 	}
 

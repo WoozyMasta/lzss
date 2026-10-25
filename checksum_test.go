@@ -16,11 +16,14 @@ func TestChecksumImplementationsMatchPure(t *testing.T) {
 	for _, size := range sizes {
 		data := make([]byte, size)
 		_, _ = rand.New(rand.NewSource(int64(size + 3))).Read(data)
+
 		switch size {
 		case 8:
 			data = []byte{0x00, 0x7f, 0x80, 0xff, 0x80, 0xff, 0x7f, 0x00}
+
 		case 9 << 20:
 			data = bytes.Repeat([]byte{0xff}, size)
+
 		case 20 << 20:
 			data = bytes.Repeat([]byte{0x7f}, size)
 		}

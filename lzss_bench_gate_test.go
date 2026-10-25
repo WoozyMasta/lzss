@@ -32,14 +32,17 @@ func BenchmarkTextCorpus(b *testing.B) {
 	small := large[:smallInputSize]
 	compressOpts := DefaultCompressOptions()
 	decodeOpts := DefaultOptions()
+
 	smallEncoded, err := Compress(small, compressOpts)
 	if err != nil {
 		b.Fatal(err)
 	}
+
 	smallDecoded, err := Decompress(smallEncoded, len(small), decodeOpts)
 	if err != nil {
 		b.Fatal(err)
 	}
+
 	if !bytes.Equal(smallDecoded, small) {
 		b.Fatal("small text fixture failed to round-trip")
 	}
@@ -48,43 +51,57 @@ func BenchmarkTextCorpus(b *testing.B) {
 		b.ReportAllocs()
 		b.SetBytes(int64(len(small)))
 		b.ResetTimer()
+
 		for i := 0; i < b.N; i++ {
 			out, err := Compress(small, compressOpts)
 			if err != nil {
 				b.Fatal(err)
 			}
+
 			benchmarkBytesSink = out
 		}
+
 		b.ReportMetric(compressionRatio(smallEncoded, small), "ratio")
 	})
 
 	var encoded bytes.Buffer
+
 	consumed, written, err := CompressToWriter(&encoded, bytes.NewReader(large), compressOpts)
 	if err != nil {
 		b.Fatal(err)
 	}
+
 	if consumed != int64(len(large)) || written != int64(encoded.Len()) {
-		b.Fatalf("stream fixture consumed=%d written=%d; input=%d output=%d", consumed, written, len(large), encoded.Len())
+		b.Fatalf(
+			"stream fixture consumed=%d written=%d; input=%d output=%d",
+			consumed, written, len(large), encoded.Len(),
+		)
 	}
+
 	largeDecoded, _, err := DecompressBlock(encoded.Bytes(), len(large), decodeOpts)
 	if err != nil {
 		b.Fatal(err)
 	}
+
 	if !bytes.Equal(largeDecoded, large) {
 		b.Fatal("large text fixture failed to round-trip")
 	}
 
 	b.Run("Compress/StreamLarge", func(b *testing.B) {
 		reader := bytes.NewReader(large)
+
 		b.ReportAllocs()
 		b.SetBytes(int64(len(large)))
 		b.ResetTimer()
+
 		for i := 0; i < b.N; i++ {
 			reader.Reset(large)
+
 			if _, _, err := CompressToWriter(io.Discard, reader, compressOpts); err != nil {
 				b.Fatal(err)
 			}
 		}
+
 		b.ReportMetric(compressionRatio(encoded.Bytes(), large), "ratio")
 	})
 
@@ -92,11 +109,13 @@ func BenchmarkTextCorpus(b *testing.B) {
 		b.ReportAllocs()
 		b.SetBytes(int64(len(large)))
 		b.ResetTimer()
+
 		for i := 0; i < b.N; i++ {
 			out, _, err := DecompressBlock(encoded.Bytes(), len(large), decodeOpts)
 			if err != nil {
 				b.Fatal(err)
 			}
+
 			benchmarkBytesSink = out
 		}
 	})
@@ -105,12 +124,15 @@ func BenchmarkTextCorpus(b *testing.B) {
 		b.ReportAllocs()
 		b.SetBytes(int64(len(large)))
 		b.ResetTimer()
+
 		for i := 0; i < b.N; i++ {
 			reader := bufio.NewReaderSize(bytes.NewReader(encoded.Bytes()), WindowSize)
+
 			out, _, err := DecompressFromReader(reader, len(large), decodeOpts)
 			if err != nil {
 				b.Fatal(err)
 			}
+
 			benchmarkBytesSink = out
 		}
 	})
@@ -119,6 +141,7 @@ func BenchmarkTextCorpus(b *testing.B) {
 		b.ReportAllocs()
 		b.SetBytes(int64(len(large)))
 		b.ResetTimer()
+
 		for i := 0; i < b.N; i++ {
 			reader := bufio.NewReaderSize(bytes.NewReader(encoded.Bytes()), WindowSize)
 			if _, err := DecompressToWriter(io.Discard, reader, len(large), decodeOpts); err != nil {
@@ -141,20 +164,25 @@ func BenchmarkExternalTextStream(b *testing.B) {
 	if err != nil {
 		b.Fatalf("read benchmark corpus: %v", err)
 	}
+
 	reader := bytes.NewReader(src)
 	opts := DefaultCompressOptions()
+
 	var encoded bytes.Buffer
 
 	b.ReportAllocs()
 	b.SetBytes(int64(len(src)))
 	b.ResetTimer()
+
 	for i := 0; i < b.N; i++ {
 		reader.Reset(src)
+
 		encoded = bytes.Buffer{}
 		if _, _, err := CompressToWriter(&encoded, reader, opts); err != nil {
 			b.Fatal(err)
 		}
 	}
+
 	b.ReportMetric(compressionRatio(encoded.Bytes(), src), "ratio")
 }
 
@@ -173,6 +201,7 @@ func BenchmarkPixelBuffer(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
+
 	decoded, err := Decompress(encoded, len(raw), &Options{
 		Checksum:       ChecksumSigned,
 		VerifyChecksum: true,
@@ -180,6 +209,7 @@ func BenchmarkPixelBuffer(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
+
 	if !bytes.Equal(decoded, raw) {
 		b.Fatal("pixel fixture failed to round-trip")
 	}
@@ -188,27 +218,33 @@ func BenchmarkPixelBuffer(b *testing.B) {
 		b.ReportAllocs()
 		b.SetBytes(int64(len(raw)))
 		b.ResetTimer()
+
 		for i := 0; i < b.N; i++ {
 			out, err := Compress(raw, compressOpts)
 			if err != nil {
 				b.Fatal(err)
 			}
+
 			benchmarkBytesSink = out
 		}
+
 		b.ReportMetric(compressionRatio(encoded, raw), "ratio")
 	})
 
 	b.Run("BGRA/AppendCompressReuse", func(b *testing.B) {
 		out := make([]byte, 0, len(raw)+(len(raw)+7)/8+4+64)
+
 		b.ReportAllocs()
 		b.SetBytes(int64(len(raw)))
 		b.ResetTimer()
+
 		for i := 0; i < b.N; i++ {
 			out, err = AppendCompress(out[:0], raw, compressOpts)
 			if err != nil {
 				b.Fatal(err)
 			}
 		}
+
 		benchmarkBytesSink = out
 		b.ReportMetric(compressionRatio(out, raw), "ratio")
 		b.ReportMetric(float64(cap(out)), "retained-B")
@@ -218,25 +254,30 @@ func BenchmarkPixelBuffer(b *testing.B) {
 		b.ReportAllocs()
 		b.SetBytes(int64(len(raw)))
 		b.ResetTimer()
+
 		for i := 0; i < b.N; i++ {
 			out, err := Decompress(encoded, len(raw), decodeOpts)
 			if err != nil {
 				b.Fatal(err)
 			}
+
 			benchmarkBytesSink = out
 		}
 	})
 
 	b.Run("BGRA/DecompressIntoReuse", func(b *testing.B) {
 		out := make([]byte, len(raw))
+
 		b.ReportAllocs()
 		b.SetBytes(int64(len(raw)))
 		b.ResetTimer()
+
 		for i := 0; i < b.N; i++ {
 			if _, err := DecompressInto(out, encoded, decodeOpts); err != nil {
 				b.Fatal(err)
 			}
 		}
+
 		benchmarkBytesSink = out
 		b.ReportMetric(float64(cap(out)), "retained-B")
 	})
@@ -245,6 +286,7 @@ func BenchmarkPixelBuffer(b *testing.B) {
 // newTextConfigCorpus builds deterministic config-like text without consumer dependencies.
 func newTextConfigCorpus(size int) []byte {
 	var corpus bytes.Buffer
+
 	corpus.Grow(size)
 
 	for index := 0; corpus.Len() < size; index++ {
@@ -279,8 +321,8 @@ func newTextConfigCorpus(size int) []byte {
 // newBGRAImageCorpus builds an NRGBA gradient and converts its pixels to BGRA order.
 func newBGRAImageCorpus() []byte {
 	img := image.NewNRGBA(image.Rect(0, 0, pixelWidth, pixelHeight))
-	for y := 0; y < pixelHeight; y++ {
-		for x := 0; x < pixelWidth; x++ {
+	for y := range pixelHeight {
+		for x := range pixelWidth {
 			index := (y*pixelWidth + x) * 4
 			img.Pix[index] = uint8((x * 255) / (pixelWidth - 1))
 			img.Pix[index+1] = uint8((y * 255) / (pixelHeight - 1))

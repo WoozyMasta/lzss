@@ -6,6 +6,7 @@ package lzss
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 )
@@ -27,6 +28,7 @@ func DecompressToWriter(dst io.Writer, src ByteReader, outLen int, opts *Options
 	if err != nil {
 		return 0, err
 	}
+
 	normalized, err := normalizeOptions(opts)
 	if err != nil {
 		return 0, err
@@ -49,7 +51,9 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 	minMatch := opts.minMatchLength
 
 	signed := opts.checksum == ChecksumSigned
+
 	var calcCrc int32
+
 	produced := 0
 	outputBuf := make([]byte, 0, WindowSize+streamWriteBufferSize+MaxMatch)
 
@@ -59,6 +63,7 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 		}
 
 		chunk := outputBuf[:n]
+
 		if opts.verifyChecksum {
 			if signed {
 				calcCrc += sumSigned(chunk)
@@ -81,28 +86,33 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 		}
 
 		copy(outputBuf, outputBuf[flushLen:])
+
 		outputBuf = outputBuf[:WindowSize]
+
 		return nil
 	}
 
 	emitByte := func(b byte) error {
 		outputBuf = append(outputBuf, b)
 		produced++
+
 		return flushReady()
 	}
 
 	emitSpan := func(data []byte) error {
 		outputBuf = append(outputBuf, data...)
 		produced += len(data)
+
 		return flushReady()
 	}
 
 	readByte := func(eofErr error) (byte, error) {
 		b, err := r.ReadByte()
 		if err != nil {
-			if err == io.EOF {
+			if errors.Is(err, io.EOF) {
 				return 0, eofErr
 			}
+
 			return 0, err
 		}
 
@@ -118,11 +128,13 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 		if flagByte == 0xff && outLen-produced >= FlagBits {
 			literals := r.scratch[:FlagBits]
 			if err := r.readFull(literals); err != nil {
-				if err == io.EOF || err == io.ErrUnexpectedEOF {
+				if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 					return ErrUnexpectedEOFBit
 				}
+
 				return err
 			}
+
 			if err := emitSpan(literals); err != nil {
 				return err
 			}
@@ -152,6 +164,7 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 			if err != nil {
 				return err
 			}
+
 			hi, err := readByte(ErrUnexpectedEOFBit)
 			if err != nil {
 				return err
@@ -165,6 +178,7 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 			if offset == 0 {
 				match := r.scratch[:need]
 				clear(match)
+
 				if err := emitSpan(match); err != nil {
 					return err
 				}
@@ -174,23 +188,29 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 
 			match := r.scratch[:need]
 			fillerLen := min(max(offset-produced, 0), need)
+
 			for i := range fillerLen {
 				match[i] = Filler
 			}
+
 			if fillerLen > 0 {
 				if err := emitSpan(match[:fillerLen]); err != nil {
 					return err
 				}
+
 				need -= fillerLen
 			}
+
 			if need == 0 {
 				continue
 			}
+
 			match = match[:need]
 
 			if offset >= need {
 				sourcePos := len(outputBuf) - offset
 				copy(match, outputBuf[sourcePos:sourcePos+need])
+
 				if err := emitSpan(match); err != nil {
 					return err
 				}
@@ -201,7 +221,9 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 			start := len(outputBuf)
 			outputBuf = outputBuf[:start+need]
 			copyOverlappingBackref(outputBuf[start:], outputBuf[start-offset:start])
+
 			produced += need
+
 			if err := flushReady(); err != nil {
 				return err
 			}
@@ -209,6 +231,7 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 	}
 
 	var checksumBytes [4]byte
+
 	for i := range 4 {
 		b, err := readByte(ErrInputTooShort)
 		if err != nil {
