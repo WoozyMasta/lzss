@@ -11,6 +11,7 @@ import (
 	"github.com/woozymasta/lzss"
 )
 
+// ExampleCompress demonstrates a compression and decompression round trip.
 func ExampleCompress() {
 	input := []byte("hello, LZSS")
 
@@ -29,6 +30,7 @@ func ExampleCompress() {
 	// Output: hello, LZSS
 }
 
+// ExampleDecompressFromReader demonstrates decoding one block from a reader.
 func ExampleDecompressFromReader() {
 	input := []byte("one block")
 
@@ -47,6 +49,7 @@ func ExampleDecompressFromReader() {
 	// Output: one block true
 }
 
+// ExampleDecompressNFromReader demonstrates decoding multiple blocks from a reader.
 func ExampleDecompressNFromReader() {
 	first := []byte("first")
 	second := []byte("second")
@@ -73,6 +76,7 @@ func ExampleDecompressNFromReader() {
 	// Output: first second true
 }
 
+// ExampleDecompressToWriter demonstrates streaming decompression into a writer.
 func ExampleDecompressToWriter() {
 	input := []byte("streaming decode")
 
@@ -93,6 +97,7 @@ func ExampleDecompressToWriter() {
 	// Output: streaming decode true
 }
 
+// ExampleSignedLenientOptions demonstrates decoding signed checksums in lenient mode.
 func ExampleSignedLenientOptions() {
 	input := []byte("signed checksum")
 
@@ -113,6 +118,7 @@ func ExampleSignedLenientOptions() {
 	// Output: signed checksum
 }
 
+// ExampleMinMatch2 demonstrates round-trip encoding with two-byte matches.
 func ExampleMinMatch2() {
 	input := []byte("xyxyxyxy")
 	compressOptions := &lzss.CompressOptions{MinMatchLength: lzss.MinMatch2}
@@ -134,6 +140,7 @@ func ExampleMinMatch2() {
 	// Output: xyxyxyxy
 }
 
+// ExampleCompressToWriter demonstrates streaming compression and decompression.
 func ExampleCompressToWriter() {
 	input := []byte("streaming compression")
 

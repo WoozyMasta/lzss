@@ -12,6 +12,8 @@ import (
 	"testing"
 )
 
+// TestCompressToWriterProcessesBytesBeforeEOF
+// checks streaming compression processes data returned with EOF.
 func TestCompressToWriterProcessesBytesBeforeEOF(t *testing.T) {
 	input := []byte("bytes with eof")
 
@@ -39,6 +41,8 @@ func TestCompressToWriterProcessesBytesBeforeEOF(t *testing.T) {
 	}
 }
 
+// TestCompressToWriterProcessesBytesBeforeReaderError
+// checks streaming compression writes data returned with a reader error.
 func TestCompressToWriterProcessesBytesBeforeReaderError(t *testing.T) {
 	wantErr := errors.New("read failed")
 
@@ -61,6 +65,7 @@ func TestCompressToWriterProcessesBytesBeforeReaderError(t *testing.T) {
 	}
 }
 
+// TestCompressToWriterRejectsShortWrite checks streaming compression reports short destination writes.
 func TestCompressToWriterRejectsShortWrite(t *testing.T) {
 	input := []byte("short writer payload")
 	writer := &shortWriteWriter{shortOnCall: 2}
@@ -75,6 +80,7 @@ func TestCompressToWriterRejectsShortWrite(t *testing.T) {
 	}
 }
 
+// TestCompressToWriterWritesTokenGroupOnce checks each encoded token group is written in one call.
 func TestCompressToWriterWritesTokenGroupOnce(t *testing.T) {
 	input := []byte{0, 1, 2, 3, 4, 5, 6, 7}
 	opts := &CompressOptions{SearchLimit: WindowSize}
@@ -100,6 +106,7 @@ func TestCompressToWriterWritesTokenGroupOnce(t *testing.T) {
 	}
 }
 
+// TestDecompressToWriterRejectsShortWrite checks streaming decompression reports short destination writes.
 func TestDecompressToWriterRejectsShortWrite(t *testing.T) {
 	input := []byte("decoded output from short writer")
 
@@ -120,6 +127,8 @@ func TestDecompressToWriterRejectsShortWrite(t *testing.T) {
 	}
 }
 
+// TestDecompressToWriterRejectsReaderNoProgress
+// checks streaming decompression rejects a reader that makes no progress.
 func TestDecompressToWriterRejectsReaderNoProgress(t *testing.T) {
 	_, err := DecompressToWriter(io.Discard, bufio.NewReader(noProgressReader{}), 1, nil)
 	if !errors.Is(err, io.ErrNoProgress) {
@@ -127,6 +136,7 @@ func TestDecompressToWriterRejectsReaderNoProgress(t *testing.T) {
 	}
 }
 
+// TestDecompressToWriterSectionReader checks streaming decompression works with a section reader.
 func TestDecompressToWriterSectionReader(t *testing.T) {
 	want := bytes.Repeat([]byte("section reader payload "), 64)
 
@@ -149,6 +159,8 @@ func TestDecompressToWriterSectionReader(t *testing.T) {
 	}
 }
 
+// TestDecompressToWriterPropagatesReaderErrorAfterBufferedBytes
+// checks buffered output is handled before a reader error is returned.
 func TestDecompressToWriterPropagatesReaderErrorAfterBufferedBytes(t *testing.T) {
 	wantErr := errors.New("read failed")
 	input := []byte("payload before a reader error")
@@ -171,6 +183,8 @@ func TestDecompressToWriterPropagatesReaderErrorAfterBufferedBytes(t *testing.T)
 	}
 }
 
+// TestReaderDecodeAPIsKeepFollowingBlockBuffered
+// checks reader decode APIs preserve bytes after the requested blocks.
 func TestReaderDecodeAPIsKeepFollowingBlockBuffered(t *testing.T) {
 	first := []byte("first buffered block")
 	second := []byte("second buffered block")

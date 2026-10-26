@@ -11,6 +11,7 @@ import (
 	"testing"
 )
 
+// TestChecksumImplementationsMatchPure compares optimized checksum implementations with the pure Go implementation.
 func TestChecksumImplementationsMatchPure(t *testing.T) {
 	sizes := []int{0, 1, 8, 16, 32, 64, 256, 4 << 10, 64 << 10, 1 << 20, 9 << 20, 20 << 20}
 	for _, size := range sizes {

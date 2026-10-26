@@ -17,6 +17,7 @@ import (
 	"testing"
 )
 
+// TestDecodeGoldenVectors checks decoding against hand-authored token and back-reference vectors.
 func TestDecodeGoldenVectors(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -44,12 +45,16 @@ func TestDecodeGoldenVectors(t *testing.T) {
 	}
 }
 
+// TestDecodeOverlappingBackrefMinMatch2
+// checks overlapping back-reference decoding with a two-byte minimum match.
 func TestDecodeOverlappingBackrefMinMatch2(t *testing.T) {
 	want := bytes.Repeat([]byte("A"), 18)
 	encoded := appendChecksum([]byte{0x01, 'A', 1, 15}, want, ChecksumUnsigned)
 	assertDecodePathsEqual(t, want, encoded, &Options{MinMatchLength: MinMatch2})
 }
 
+// TestRoundTripOptionMatrix checks round trips
+// across checksum, search limit, and match-length options.
 func TestRoundTripOptionMatrix(t *testing.T) {
 	inputs := [][]byte{
 		[]byte("single option matrix payload"),
@@ -84,6 +89,7 @@ func TestRoundTripOptionMatrix(t *testing.T) {
 	}
 }
 
+// TestCompressRatioRegression checks that representative compression ratios stay within expected bounds.
 func TestCompressRatioRegression(t *testing.T) {
 	longDistanceBlock := make([]byte, 3072)
 	_, _ = rand.New(rand.NewSource(1)).Read(longDistanceBlock)
@@ -129,6 +135,7 @@ func TestCompressRatioRegression(t *testing.T) {
 	}
 }
 
+// TestCompressDeterministicOutput checks repeated compression produces identical bytes.
 func TestCompressDeterministicOutput(t *testing.T) {
 	input := bytes.Repeat([]byte("deterministic compressor payload"), 256)
 	opts := &CompressOptions{Checksum: ChecksumSigned, SearchLimit: WindowSize, MinMatchLength: MinMatch2}
@@ -148,6 +155,7 @@ func TestCompressDeterministicOutput(t *testing.T) {
 	}
 }
 
+// TestHashAdversarialCompressionRoundTrip checks adversarial hash inputs still round-trip correctly.
 func TestHashAdversarialCompressionRoundTrip(t *testing.T) {
 	input := newHashAdversarialCorpus(benchmarkCorpusSize)
 
@@ -211,6 +219,7 @@ func TestHashAdversarialCompressionRoundTrip(t *testing.T) {
 	}
 }
 
+// TestCompressToWriterDeterministicOutput checks streaming compression produces deterministic bytes.
 func TestCompressToWriterDeterministicOutput(t *testing.T) {
 	input := repeatPattern([]byte("ABC"), 4096)
 	opts := DefaultCompressOptions()
@@ -232,6 +241,8 @@ func TestCompressToWriterDeterministicOutput(t *testing.T) {
 	}
 }
 
+// TestCompressToWriterRoundTripAndDeterminism
+// checks streaming output round-trips and remains deterministic.
 func TestCompressToWriterRoundTripAndDeterminism(t *testing.T) {
 	for _, corpus := range benchmarkCorpora {
 		for _, minMatch := range []int{MinMatch2, MinMatchDefault} {
@@ -305,6 +316,8 @@ func TestCompressToWriterRoundTripAndDeterminism(t *testing.T) {
 	}
 }
 
+// TestCompressToWriterHandlesShortReads
+// checks streaming compression handles readers that return short reads.
 func TestCompressToWriterHandlesShortReads(t *testing.T) {
 	input := bytes.Repeat([]byte("short read stream payload"), 256)
 
@@ -368,6 +381,8 @@ func TestCompressToWriterLiteralOnlyMatchesSliceForShortReads(t *testing.T) {
 	}
 }
 
+// TestCompressToWriterRejectsReaderNoProgress
+// checks streaming compression rejects readers that make no progress.
 func TestCompressToWriterRejectsReaderNoProgress(t *testing.T) {
 	_, _, err := CompressToWriter(io.Discard, noProgressReader{}, &CompressOptions{SearchLimit: 0})
 	if !errors.Is(err, io.ErrNoProgress) {
@@ -375,6 +390,7 @@ func TestCompressToWriterRejectsReaderNoProgress(t *testing.T) {
 	}
 }
 
+// TestCompressSearchLimitBoundary checks compression behavior at search-limit boundaries.
 func TestCompressSearchLimitBoundary(t *testing.T) {
 	block := make([]byte, 3072)
 	_, _ = rand.New(rand.NewSource(2)).Read(block)
@@ -398,6 +414,7 @@ func TestCompressSearchLimitBoundary(t *testing.T) {
 	}
 }
 
+// TestCompressOffsetBoundary checks encoding and decoding at offset boundaries.
 func TestCompressOffsetBoundary(t *testing.T) {
 	prefix := make([]byte, WindowSize)
 	_, _ = rand.New(rand.NewSource(3)).Read(prefix)
@@ -505,6 +522,8 @@ func compressedOffsets(encoded []byte, outLen int) []int {
 	return offsets
 }
 
+// TestCompressUsesOverlapBackrefs
+// checks compression emits overlapping back-references when beneficial.
 func TestCompressUsesOverlapBackrefs(t *testing.T) {
 	input := bytes.Repeat([]byte("A"), 4096)
 
@@ -530,6 +549,7 @@ func TestCompressUsesOverlapBackrefs(t *testing.T) {
 	assertDecodePathsEqual(t, input, encoded, DefaultOptions())
 }
 
+// TestMatchFinderInputLimit checks match finding respects the maximum supported input size.
 func TestMatchFinderInputLimit(t *testing.T) {
 	if matchFinderInputTooLarge(math.MaxInt32) {
 		t.Fatal("maximum supported input rejected")
@@ -540,6 +560,7 @@ func TestMatchFinderInputLimit(t *testing.T) {
 	}
 }
 
+// TestMatchLengthHybridBoundaries checks match lengths at hybrid encoding boundaries.
 func TestMatchLengthHybridBoundaries(t *testing.T) {
 	const maxLen = MaxMatch
 
@@ -559,6 +580,8 @@ func TestMatchLengthHybridBoundaries(t *testing.T) {
 	}
 }
 
+// TestDecompressBlockLenientModesIgnoreChecksum
+// checks lenient block decoding ignores checksum mismatches.
 func TestDecompressBlockLenientModesIgnoreChecksum(t *testing.T) {
 	raw := bytes.Repeat([]byte{0x00, 0x7f, 0x80, 0xff}, 128)
 
@@ -583,6 +606,8 @@ func TestDecompressBlockLenientModesIgnoreChecksum(t *testing.T) {
 	}
 }
 
+// TestDecompressIntoOffsetZeroClearsDestination
+// checks offset-zero decoding clears the destination bytes.
 func TestDecompressIntoOffsetZeroClearsDestination(t *testing.T) {
 	encoded := []byte{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}
 
@@ -783,6 +808,8 @@ func TestDecompressBlockTruncatedChecksumConsumption(t *testing.T) {
 	}
 }
 
+// TestDecompressToWriterLenientModesIgnoreChecksum
+// checks lenient writer decoding ignores checksum mismatches.
 func TestDecompressToWriterLenientModesIgnoreChecksum(t *testing.T) {
 	raw := bytes.Repeat([]byte{0x00, 0x7f, 0x80, 0xff}, 128)
 
@@ -809,6 +836,8 @@ func TestDecompressToWriterLenientModesIgnoreChecksum(t *testing.T) {
 	}
 }
 
+// TestDecompressBlockTruncatedLiteralRun
+// checks truncated literal runs return the expected decoding error.
 func TestDecompressBlockTruncatedLiteralRun(t *testing.T) {
 	_, consumed, err := DecompressBlock([]byte{0xff, 1, 2, 3, 4}, 8, DefaultOptions())
 	if !errors.Is(err, ErrUnexpectedEOFBit) {
@@ -820,6 +849,8 @@ func TestDecompressBlockTruncatedLiteralRun(t *testing.T) {
 	}
 }
 
+// TestDecompressFromReaderLiteralGroups
+// checks reader decoding across complete and partial literal groups.
 func TestDecompressFromReaderLiteralGroups(t *testing.T) {
 	raw := []byte("abcdefghijk")
 
@@ -860,6 +891,8 @@ func TestDecompressFromReaderLiteralGroups(t *testing.T) {
 	}
 }
 
+// TestDecompressFromReaderLiteralGroupEOF
+// checks reader decoding handles EOF within a literal group.
 func TestDecompressFromReaderLiteralGroupEOF(t *testing.T) {
 	fullGroup := append([]byte{0xff}, []byte("abcdefgh")...)
 	partialGroup := append([]byte{0xff}, []byte("abc")...)
@@ -900,6 +933,8 @@ func TestDecompressFromReaderLiteralGroupEOF(t *testing.T) {
 	}
 }
 
+// TestDecompressToWriterPropagatesWriterError
+// checks writer decoding returns errors from the destination writer.
 func TestDecompressToWriterPropagatesWriterError(t *testing.T) {
 	wantErr := errors.New("write failed")
 	raw := bytes.Repeat([]byte("writer failure payload"), 4096)
@@ -919,6 +954,8 @@ func TestDecompressToWriterPropagatesWriterError(t *testing.T) {
 	}
 }
 
+// TestDecompressToWriterHandlesShortReads
+// checks writer decoding handles short reads from its source.
 func TestDecompressToWriterHandlesShortReads(t *testing.T) {
 	raw := bytes.Repeat([]byte{0x00, 0x7f, 0x80, 0xff}, 1024)
 
@@ -939,6 +976,8 @@ func TestDecompressToWriterHandlesShortReads(t *testing.T) {
 	}
 }
 
+// TestDecompressToWriterStopsAtBlockBoundary
+// checks writer decoding stops after the requested block.
 func TestDecompressToWriterStopsAtBlockBoundary(t *testing.T) {
 	raw := bytes.Repeat([]byte("literal block boundary"), 128)
 
@@ -971,6 +1010,8 @@ func TestDecompressToWriterStopsAtBlockBoundary(t *testing.T) {
 	}
 }
 
+// TestDecompressToWriterNonOverlapBackrefAcrossWindowWrap
+// checks non-overlapping back-references across the window boundary.
 func TestDecompressToWriterNonOverlapBackrefAcrossWindowWrap(t *testing.T) {
 	prefix := make([]byte, WindowSize-FlagBits)
 	for i := range prefix {
@@ -999,6 +1040,8 @@ func TestDecompressToWriterNonOverlapBackrefAcrossWindowWrap(t *testing.T) {
 	}
 }
 
+// TestDecompressToWriterOverlapAcrossFlushBoundary
+// checks overlapping back-references across output flushes.
 func TestDecompressToWriterOverlapAcrossFlushBoundary(t *testing.T) {
 	const flushThreshold = WindowSize + streamWriteBufferSize
 
@@ -1035,6 +1078,8 @@ func TestDecompressToWriterOverlapAcrossFlushBoundary(t *testing.T) {
 	}
 }
 
+// TestDecompressToWriterOverlapAcrossWindowWrap
+// checks overlapping back-references across the window boundary.
 func TestDecompressToWriterOverlapAcrossWindowWrap(t *testing.T) {
 	want, encoded := makeWindowWrapBackrefBlock(benchmarkCorpusSize)
 
@@ -1055,6 +1100,7 @@ type errorWriter struct {
 	err error
 }
 
+// Write returns the configured error without writing data.
 func (writer errorWriter) Write([]byte) (int, error) {
 	return 0, writer.err
 }

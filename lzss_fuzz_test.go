@@ -9,6 +9,7 @@ import (
 	"testing"
 )
 
+// FuzzRoundTripAllPaths fuzzes round trips through slice and streaming encode and decode APIs.
 func FuzzRoundTripAllPaths(f *testing.F) {
 	for _, seed := range [][]byte{
 		[]byte("a"),
@@ -55,6 +56,7 @@ func FuzzRoundTripAllPaths(f *testing.F) {
 	})
 }
 
+// FuzzDecodePathParity fuzzes parity between slice, reader, and writer decoding APIs.
 func FuzzDecodePathParity(f *testing.F) {
 	f.Add([]byte{1, 'x', 'x', 0, 0, 0}, 1, false, true)
 	f.Add([]byte{0, 1, 15, 0x13, 0x04, 0, 0}, 18, true, true)

@@ -9,6 +9,7 @@ import (
 	"math/rand"
 )
 
+// benchmarkCorpusSize is the input size used by compression benchmarks.
 const benchmarkCorpusSize = 64 * 1024
 
 // benchmarkCorpus names a deterministic codec test input.

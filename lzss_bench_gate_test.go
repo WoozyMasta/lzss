@@ -15,10 +15,14 @@ import (
 )
 
 const (
+	// textCorpusSize is the size of the generated text benchmark corpus.
 	textCorpusSize = 8 << 20
+	// smallInputSize is the size of the small streamed benchmark input.
 	smallInputSize = 64 << 10
-	pixelWidth     = 1024
-	pixelHeight    = 1024
+	// pixelWidth is the width of the generated image benchmark corpus.
+	pixelWidth = 1024
+	// pixelHeight is the height of the generated image benchmark corpus.
+	pixelHeight = 1024
 )
 
 // benchmarkBytesSink keeps decoded and compressed output observable.

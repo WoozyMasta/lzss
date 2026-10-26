@@ -11,6 +11,7 @@ import (
 	"testing"
 )
 
+// TestEncodeRejectsInvalidOptions checks slice and streaming encoders reject invalid options.
 func TestEncodeRejectsInvalidOptions(t *testing.T) {
 	input := []byte("option validation")
 	tests := []struct {
@@ -38,6 +39,7 @@ func TestEncodeRejectsInvalidOptions(t *testing.T) {
 	}
 }
 
+// TestDecodeRejectsInvalidOptions checks all decoder APIs reject invalid options.
 func TestDecodeRejectsInvalidOptions(t *testing.T) {
 	input := []byte("option validation")
 
@@ -89,6 +91,8 @@ func TestDecodeRejectsInvalidOptions(t *testing.T) {
 	}
 }
 
+// TestOptionNormalizationValidValues
+// checks valid option values normalize and work across encode and decode APIs.
 func TestOptionNormalizationValidValues(t *testing.T) {
 	input := bytes.Repeat([]byte("abc"), 32)
 
@@ -136,6 +140,7 @@ func TestOptionNormalizationValidValues(t *testing.T) {
 	}
 }
 
+// TestCompressSearchLimitNormalization checks search limits normalize without breaking round trips.
 func TestCompressSearchLimitNormalization(t *testing.T) {
 	input := bytes.Repeat([]byte("search limit corpus "), 300)
 

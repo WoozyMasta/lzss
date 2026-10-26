@@ -9,10 +9,10 @@ type ChecksumMode int
 
 // Checksum mode constants.
 const (
-	// Sum bytes as uint8 (default for archives).
+	// ChecksumUnsigned sums bytes as uint8 (the default for archives).
 	ChecksumUnsigned ChecksumMode = iota
 
-	// Sum bytes as int8 (used by some texture formats).
+	// ChecksumSigned sums bytes as int8 (used by some texture formats).
 	ChecksumSigned
 )
 

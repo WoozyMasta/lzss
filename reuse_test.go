@@ -10,6 +10,8 @@ import (
 	"testing"
 )
 
+// TestAppendCompressMatchesCompress
+// checks appended compression matches Compress and preserves the destination prefix.
 func TestAppendCompressMatchesCompress(t *testing.T) {
 	for _, corpus := range benchmarkCorpora {
 		for _, test := range []struct {
@@ -44,6 +46,8 @@ func TestAppendCompressMatchesCompress(t *testing.T) {
 	}
 }
 
+// TestAppendCompressValidationPreservesDst
+// checks validation failures leave the destination unchanged.
 func TestAppendCompressValidationPreservesDst(t *testing.T) {
 	dst := []byte("prefix")
 
@@ -69,6 +73,8 @@ func TestAppendCompressValidationPreservesDst(t *testing.T) {
 	}
 }
 
+// TestDecompressIntoMatchesDecompressBlock
+// checks destination-buffer decoding matches block decoding.
 func TestDecompressIntoMatchesDecompressBlock(t *testing.T) {
 	for _, corpus := range benchmarkCorpora {
 		t.Run(corpus.name, func(t *testing.T) {
@@ -102,6 +108,8 @@ func TestDecompressIntoMatchesDecompressBlock(t *testing.T) {
 	}
 }
 
+// TestDecompressIntoChecksumError
+// checks destination-buffer decoding reports checksum errors after writing output.
 func TestDecompressIntoChecksumError(t *testing.T) {
 	src, err := Compress([]byte("checksum"), nil)
 	if err != nil {

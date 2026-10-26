@@ -10,6 +10,7 @@ import (
 	"testing"
 )
 
+// TestDecompressNilOptions checks nil options use the default decompression behavior.
 func TestDecompressNilOptions(t *testing.T) {
 	// Nil opts => default (unsigned, strict)
 	raw := []byte("hello world")
@@ -29,6 +30,7 @@ func TestDecompressNilOptions(t *testing.T) {
 	}
 }
 
+// TestRoundTripDefaultOptions checks the default compression and decompression options round-trip data.
 func TestRoundTripDefaultOptions(t *testing.T) {
 	// Use 256 bytes so we get 32 groups (all literals) and avoid partial-group edge cases
 	input := bytes.Repeat([]byte("abcdefgh"), 32)
@@ -50,6 +52,7 @@ func TestRoundTripDefaultOptions(t *testing.T) {
 	}
 }
 
+// TestRoundTripSignedLenient checks signed-checksum data round-trips with lenient decoding.
 func TestRoundTripSignedLenient(t *testing.T) {
 	input := []byte("signed lenient round trip data here")
 	copts := &CompressOptions{Checksum: ChecksumSigned, SearchLimit: 512}
@@ -69,6 +72,7 @@ func TestRoundTripSignedLenient(t *testing.T) {
 	}
 }
 
+// TestOverlappingBackReference checks decoding of back-references whose source overlaps their output.
 func TestOverlappingBackReference(t *testing.T) {
 	// Data that compresses to back-references; decoder must handle overlap (offset < need) with byte-by-byte copy
 	input := bytes.Repeat([]byte("a"), 128)
@@ -88,6 +92,7 @@ func TestOverlappingBackReference(t *testing.T) {
 	}
 }
 
+// TestEmptyInputCompress checks compression rejects empty input.
 func TestEmptyInputCompress(t *testing.T) {
 	_, err := Compress(nil, nil)
 	if !errors.Is(err, ErrEmptyInput) {
@@ -95,6 +100,7 @@ func TestEmptyInputCompress(t *testing.T) {
 	}
 }
 
+// TestInputTooShortDecompress checks decompression rejects an undersized encoded input.
 func TestInputTooShortDecompress(t *testing.T) {
 	_, err := Decompress([]byte{1, 2}, 10, nil)
 	if !errors.Is(err, ErrInputTooShort) {
@@ -102,6 +108,7 @@ func TestInputTooShortDecompress(t *testing.T) {
 	}
 }
 
+// TestChecksumStrictMismatch checks strict decompression rejects a checksum mismatch.
 func TestChecksumStrictMismatch(t *testing.T) {
 	raw := []byte("x")
 
@@ -118,6 +125,7 @@ func TestChecksumStrictMismatch(t *testing.T) {
 	}
 }
 
+// TestChecksumLenientNoError checks lenient decompression accepts a checksum mismatch.
 func TestChecksumLenientNoError(t *testing.T) {
 	raw := []byte("y")
 
@@ -138,6 +146,7 @@ func TestChecksumLenientNoError(t *testing.T) {
 	}
 }
 
+// TestLiteralsOnlyCompress checks compression handles input with no matching sequences.
 func TestLiteralsOnlyCompress(t *testing.T) {
 	input := []byte("no matches here")
 
@@ -156,6 +165,7 @@ func TestLiteralsOnlyCompress(t *testing.T) {
 	}
 }
 
+// TestRoundTripMinMatch2 checks round trips when two-byte matches are enabled.
 func TestRoundTripMinMatch2(t *testing.T) {
 	// Data that yields 2-byte back-refs: "abab..." so at position 2 we match "ab" at 0 (min match 2).
 	input := bytes.Repeat([]byte("ab"), 64)
@@ -187,6 +197,7 @@ func TestRoundTripMinMatch2(t *testing.T) {
 	}
 }
 
+// TestDecompressMinMatch2Option checks decompression honors the two-byte minimum match option.
 func TestDecompressMinMatch2Option(t *testing.T) {
 	// Compress with min match 2, decompress with explicit MinMatchLength 2 (and zero => default 3).
 	raw := []byte("xyxyxyxy")
@@ -207,6 +218,7 @@ func TestDecompressMinMatch2Option(t *testing.T) {
 	}
 }
 
+// TestDecompressBlockConsumesFirstBlockOnly checks block decoding consumes only the first encoded block.
 func TestDecompressBlockConsumesFirstBlockOnly(t *testing.T) {
 	rawA := []byte("first block data")
 	rawB := []byte("second block payload")
@@ -250,6 +262,7 @@ func TestDecompressBlockConsumesFirstBlockOnly(t *testing.T) {
 	}
 }
 
+// TestDecompressFromReaderStopsAtBlockBoundary checks reader decoding stops at the end of one block.
 func TestDecompressFromReaderStopsAtBlockBoundary(t *testing.T) {
 	rawA := []byte("reader block alpha")
 	rawB := []byte("reader block beta")
@@ -302,6 +315,7 @@ func TestDecompressFromReaderStopsAtBlockBoundary(t *testing.T) {
 	}
 }
 
+// TestDecompressToWriter checks writer-based decompression reproduces the input.
 func TestDecompressToWriter(t *testing.T) {
 	raw := []byte("stream decode payload")
 
@@ -326,6 +340,7 @@ func TestDecompressToWriter(t *testing.T) {
 	}
 }
 
+// TestDecompressToWriterNilWriter checks writer-based decompression rejects a nil writer.
 func TestDecompressToWriterNilWriter(t *testing.T) {
 	_, err := DecompressToWriter(nil, bytes.NewReader([]byte{1, 2, 3, 4}), 1, nil)
 	if !errors.Is(err, ErrNilWriter) {
@@ -333,6 +348,8 @@ func TestDecompressToWriterNilWriter(t *testing.T) {
 	}
 }
 
+// TestDecompressToWriterChecksumMismatch
+// checks writer-based decompression reports checksum mismatches.
 func TestDecompressToWriterChecksumMismatch(t *testing.T) {
 	raw := []byte("abc")
 
@@ -351,6 +368,7 @@ func TestDecompressToWriterChecksumMismatch(t *testing.T) {
 	}
 }
 
+// TestDecompressRejectsTrailingData checks whole-buffer decompression rejects trailing bytes.
 func TestDecompressRejectsTrailingData(t *testing.T) {
 	raw := []byte("payload")
 
@@ -365,6 +383,7 @@ func TestDecompressRejectsTrailingData(t *testing.T) {
 	}
 }
 
+// TestDecompressNFromReader checks reader decoding returns multiple requested blocks.
 func TestDecompressNFromReader(t *testing.T) {
 	rawA := []byte("multi block A")
 	rawB := []byte("multi block B")
@@ -405,6 +424,7 @@ func TestDecompressNFromReader(t *testing.T) {
 	}
 }
 
+// TestDecompressUntilEOF checks reader decoding continues until the length provider stops.
 func TestDecompressUntilEOF(t *testing.T) {
 	rawA := []byte("until eof one")
 	rawB := []byte("until eof two")
@@ -451,6 +471,7 @@ func TestDecompressUntilEOF(t *testing.T) {
 	}
 }
 
+// TestDecompressUntilEOFNilProvider checks reader decoding rejects a nil output-length provider.
 func TestDecompressUntilEOFNilProvider(t *testing.T) {
 	_, _, err := DecompressUntilEOF(bytes.NewReader(nil), nil, nil)
 	if !errors.Is(err, ErrNilOutLenProvider) {
