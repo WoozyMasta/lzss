@@ -4,9 +4,6 @@
 
 package lzss
 
-// ChecksumMode defines how the 4-byte checksum is computed.
-type ChecksumMode int
-
 // Checksum mode constants.
 const (
 	// ChecksumUnsigned sums bytes as uint8 (the default for archives).
@@ -15,6 +12,9 @@ const (
 	// ChecksumSigned sums bytes as int8 (used by some texture formats).
 	ChecksumSigned
 )
+
+// ChecksumMode defines how the 4-byte checksum is computed.
+type ChecksumMode int
 
 // Options configures Decompress and Compress behavior.
 type Options struct {
@@ -28,6 +28,20 @@ type Options struct {
 	//  - 2: nibble + 2 -> length 2..17.
 	// Zero is treated as 3.
 	MinMatchLength int
+}
+
+// normalizedOptions contains validated decoder settings used by internal paths.
+type normalizedOptions struct {
+	checksum       ChecksumMode
+	verifyChecksum bool
+	minMatchLength int
+}
+
+// normalizedCompressOptions contains validated encoder settings.
+type normalizedCompressOptions struct {
+	checksum       ChecksumMode
+	searchLimit    int
+	minMatchLength int
 }
 
 // DefaultOptions returns options for default behavior: unsigned checksum, strict verification.
@@ -44,20 +58,6 @@ func SignedLenientOptions() *Options {
 		Checksum:       ChecksumSigned,
 		VerifyChecksum: false,
 	}
-}
-
-// normalizedOptions contains validated decoder settings used by internal paths.
-type normalizedOptions struct {
-	checksum       ChecksumMode
-	verifyChecksum bool
-	minMatchLength int
-}
-
-// normalizedCompressOptions contains validated encoder settings.
-type normalizedCompressOptions struct {
-	checksum       ChecksumMode
-	searchLimit    int
-	minMatchLength int
 }
 
 // normalizeOptions applies defaults and validates decoder options once per API call.

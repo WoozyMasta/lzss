@@ -35,6 +35,18 @@ func (r *countingByteReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// ReadByte reads one byte and increments the consumed-byte count.
+func (r *countingByteReader) ReadByte() (byte, error) {
+	b, err := r.base.ReadByte()
+	if err != nil {
+		return 0, err
+	}
+
+	r.count++
+
+	return b, nil
+}
+
 // readFull reads exactly len(p) bytes without reading past p.
 func (r *countingByteReader) readFull(p []byte) error {
 	for len(p) > 0 {
@@ -59,16 +71,4 @@ func (r *countingByteReader) readFull(p []byte) error {
 	}
 
 	return nil
-}
-
-// ReadByte reads one byte and increments the consumed-byte count.
-func (r *countingByteReader) ReadByte() (byte, error) {
-	b, err := r.base.ReadByte()
-	if err != nil {
-		return 0, err
-	}
-
-	r.count++
-
-	return b, nil
 }

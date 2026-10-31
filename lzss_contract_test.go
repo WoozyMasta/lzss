@@ -17,6 +17,32 @@ import (
 	"testing"
 )
 
+// errorWriter returns a configured error for every write.
+type errorWriter struct {
+	err error
+}
+
+// maxChunkReader limits each read to size bytes.
+type maxChunkReader struct {
+	data []byte
+	pos  int
+	size int
+}
+
+// maxChunkByteReader limits bulk reads and implements byte reads for decoder tests.
+type maxChunkByteReader struct {
+	reader *maxChunkReader
+}
+
+// eofByteReader returns io.EOF together with the final bytes it provides.
+type eofByteReader struct {
+	data []byte
+	pos  int
+}
+
+// noProgressReader returns no bytes and no error.
+type noProgressReader struct{}
+
 // TestDecodeGoldenVectors checks decoding against hand-authored token and back-reference vectors.
 func TestDecodeGoldenVectors(t *testing.T) {
 	tests := []struct {
@@ -489,37 +515,6 @@ func TestCompressOffsetBoundary(t *testing.T) {
 			}
 		})
 	}
-}
-
-// compressedOffsets extracts back-reference offsets from a compressed block.
-func compressedOffsets(encoded []byte, outLen int) []int {
-	var offsets []int
-
-	inputPos := 0
-	produced := 0
-
-	for produced < outLen {
-		flags := encoded[inputPos]
-		inputPos++
-
-		for bit := 0; bit < FlagBits && produced < outLen; bit++ {
-			if (flags>>bit)&1 == 1 {
-				inputPos++
-				produced++
-
-				continue
-			}
-
-			low := int(encoded[inputPos])
-			hi := int(encoded[inputPos+1])
-			inputPos += 2
-
-			offsets = append(offsets, low+((hi&0xf0)<<4))
-			produced += (hi & 0x0f) + MinMatchDefault
-		}
-	}
-
-	return offsets
 }
 
 // TestCompressUsesOverlapBackrefs
@@ -1095,26 +1090,9 @@ func TestDecompressToWriterOverlapAcrossWindowWrap(t *testing.T) {
 	}
 }
 
-// errorWriter returns a configured error for every write.
-type errorWriter struct {
-	err error
-}
-
 // Write returns the configured error without writing data.
 func (writer errorWriter) Write([]byte) (int, error) {
 	return 0, writer.err
-}
-
-// maxChunkReader limits each read to size bytes.
-type maxChunkReader struct {
-	data []byte
-	pos  int
-	size int
-}
-
-// maxChunkByteReader limits bulk reads and implements byte reads for decoder tests.
-type maxChunkByteReader struct {
-	reader *maxChunkReader
 }
 
 // Read delegates a limited-size bulk read.
@@ -1137,12 +1115,6 @@ func (reader *maxChunkByteReader) ReadByte() (byte, error) {
 	}
 
 	return 0, err
-}
-
-// eofByteReader returns io.EOF together with the final bytes it provides.
-type eofByteReader struct {
-	data []byte
-	pos  int
 }
 
 // Read returns remaining bytes and io.EOF when it reaches the end.
@@ -1185,9 +1157,6 @@ func (reader *maxChunkReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// noProgressReader returns no bytes and no error.
-type noProgressReader struct{}
-
 // Read returns no progress.
 func (noProgressReader) Read([]byte) (int, error) {
 	return 0, nil
@@ -1210,4 +1179,35 @@ func appendChecksum(payload, output []byte, mode ChecksumMode) []byte {
 	binary.LittleEndian.PutUint32(checksumBytes[:], uint32(checksum))
 
 	return append(encoded, checksumBytes[:]...)
+}
+
+// compressedOffsets extracts back-reference offsets from a compressed block.
+func compressedOffsets(encoded []byte, outLen int) []int {
+	var offsets []int
+
+	inputPos := 0
+	produced := 0
+
+	for produced < outLen {
+		flags := encoded[inputPos]
+		inputPos++
+
+		for bit := 0; bit < FlagBits && produced < outLen; bit++ {
+			if (flags>>bit)&1 == 1 {
+				inputPos++
+				produced++
+
+				continue
+			}
+
+			low := int(encoded[inputPos])
+			hi := int(encoded[inputPos+1])
+			inputPos += 2
+
+			offsets = append(offsets, low+((hi&0xf0)<<4))
+			produced += (hi & 0x0f) + MinMatchDefault
+		}
+	}
+
+	return offsets
 }

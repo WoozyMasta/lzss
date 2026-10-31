@@ -12,6 +12,26 @@ import (
 	"testing"
 )
 
+// dataAndErrorReader returns its bytes and terminal error in the same Read call.
+type dataAndErrorReader struct {
+	data []byte
+	err  error
+	done bool
+}
+
+// shortWriteWriter stores bytes and returns a short nil-error write on one call.
+type shortWriteWriter struct {
+	output      bytes.Buffer
+	calls       int
+	shortOnCall int
+}
+
+// writeCallCounter records output bytes and writer call count.
+type writeCallCounter struct {
+	output bytes.Buffer
+	calls  int
+}
+
 // TestCompressToWriterProcessesBytesBeforeEOF
 // checks streaming compression processes data returned with EOF.
 func TestCompressToWriterProcessesBytesBeforeEOF(t *testing.T) {
@@ -311,13 +331,6 @@ func TestReaderDecodeAPIsKeepFollowingBlockBuffered(t *testing.T) {
 	}
 }
 
-// dataAndErrorReader returns its bytes and terminal error in the same Read call.
-type dataAndErrorReader struct {
-	data []byte
-	err  error
-	done bool
-}
-
 // Read returns the configured data and error once.
 func (reader *dataAndErrorReader) Read(p []byte) (int, error) {
 	if reader.done {
@@ -328,19 +341,6 @@ func (reader *dataAndErrorReader) Read(p []byte) (int, error) {
 	n := copy(p, reader.data)
 
 	return n, reader.err
-}
-
-// shortWriteWriter stores bytes and returns a short nil-error write on one call.
-type shortWriteWriter struct {
-	output      bytes.Buffer
-	calls       int
-	shortOnCall int
-}
-
-// writeCallCounter records output bytes and writer call count.
-type writeCallCounter struct {
-	output bytes.Buffer
-	calls  int
 }
 
 // Write counts calls and appends the complete write to its buffer.

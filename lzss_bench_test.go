@@ -12,14 +12,14 @@ import (
 // benchmarkCorpusSize is the input size used by compression benchmarks.
 const benchmarkCorpusSize = 64 * 1024
 
+// benchmarkCorpora provides compact inputs shared by contract tests.
+var benchmarkCorpora = newBenchmarkCorpora()
+
 // benchmarkCorpus names a deterministic codec test input.
 type benchmarkCorpus struct {
 	name string
 	data []byte
 }
-
-// benchmarkCorpora provides compact inputs shared by contract tests.
-var benchmarkCorpora = newBenchmarkCorpora()
 
 // newBenchmarkCorpora builds inputs for correctness coverage, not the perf gate.
 func newBenchmarkCorpora() []benchmarkCorpus {
