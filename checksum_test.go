@@ -16,6 +16,7 @@ func TestChecksumImplementationsMatchPure(t *testing.T) {
 	sizes := []int{0, 1, 8, 16, 32, 64, 256, 4 << 10, 64 << 10, 1 << 20, 9 << 20, 20 << 20}
 	for _, size := range sizes {
 		data := make([]byte, size)
+		// #nosec G404 // fixed seed keeps test data reproducible.
 		_, _ = rand.New(rand.NewSource(int64(size + 3))).Read(data)
 
 		switch size {

@@ -24,11 +24,13 @@ type benchmarkCorpus struct {
 // newBenchmarkCorpora builds inputs for correctness coverage, not the perf gate.
 func newBenchmarkCorpora() []benchmarkCorpus {
 	incompressible := make([]byte, benchmarkCorpusSize)
+	// #nosec G404 // fixed seed keeps benchmark data reproducible.
 	_, _ = rand.New(rand.NewSource(1)).Read(incompressible)
 
 	longDistance := make([]byte, 0, benchmarkCorpusSize)
 	for len(longDistance) < benchmarkCorpusSize {
 		block := make([]byte, 3072)
+		// #nosec G404 // fixed seeds keep benchmark data reproducible.
 		_, _ = rand.New(rand.NewSource(int64(len(longDistance) + 1))).Read(block)
 		longDistance = append(longDistance, block...)
 		longDistance = append(longDistance, block...)
@@ -74,10 +76,10 @@ func makeShortRuns(length int) []byte {
 // newHashAdversarialCorpus creates colliding two-byte prefixes with varied high nibbles.
 func newHashAdversarialCorpus(length int) []byte {
 	data := make([]byte, length)
-	values := rand.New(rand.NewSource(17))
+	values := rand.New(rand.NewSource(17)) // #nosec G404 // fixed seed keeps benchmark data reproducible.
 
 	for index := 0; index+1 < len(data); index += 2 {
-		data[index] = byte(values.Intn(16) << 4)
+		data[index] = byte((values.Intn(16) << 4) & 0xff)
 		data[index+1] = 0x55
 	}
 
@@ -118,5 +120,5 @@ func makeWindowWrapBackrefBlock(outLen int) ([]byte, []byte) {
 		payload[flagPos] = flags
 	}
 
-	return raw, appendChecksum(payload, raw, ChecksumUnsigned)
+	return raw, appendChecksum(payload, raw)
 }

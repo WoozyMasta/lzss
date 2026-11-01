@@ -13,7 +13,7 @@ func TestStreamMatchLengthParity(t *testing.T) {
 	history := make([]byte, WindowSize)
 
 	for index := range history {
-		history[index] = byte(index*37 + index/7)
+		history[index] = byte((index*37 + index/7) & 0xff)
 	}
 
 	starts := []int{0, WindowSize - 1, WindowSize - 7}
@@ -62,7 +62,7 @@ func TestStreamOverlapMatchLengthParity(t *testing.T) {
 	history := make([]byte, WindowSize)
 
 	for index := range history {
-		history[index] = byte(index*37 + index/7)
+		history[index] = byte((index*37 + index/7) & 0xff)
 	}
 
 	starts := []int{0, WindowSize - 1, WindowSize - 7}

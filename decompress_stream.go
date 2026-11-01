@@ -251,7 +251,7 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 
 	readCrc := binary.LittleEndian.Uint32(checksumBytes[:])
 	if signed {
-		// #nosec G115 -- compare stored uint32 as int32 for signed checksum.
+		// #nosec G115 // compare stored uint32 as int32 for signed checksum.
 		if calcCrc != int32(readCrc) {
 			return fmt.Errorf("checksum mismatch (signed): got=0x%x expected=0x%x", uint32(calcCrc), readCrc)
 		}
@@ -260,7 +260,7 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 	}
 
 	if opts.verifyChecksum {
-		// #nosec G115 -- compare unsigned checksum using its two's-complement bit pattern.
+		// #nosec G115 // compare unsigned checksum using its two's-complement bit pattern.
 		unsignedChecksum := uint32(calcCrc)
 		if unsignedChecksum != readCrc {
 			return fmt.Errorf("checksum mismatch (unsigned): got=0x%x expected=0x%x", unsignedChecksum, readCrc)

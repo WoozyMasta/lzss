@@ -316,14 +316,14 @@ func decompressFromByteReader(r *countingByteReader, outLen int, opts normalized
 	if opts.verifyChecksum {
 		if opts.checksum == ChecksumSigned {
 			calcCrc := sumSigned(out)
-			// #nosec G115 -- intentional: compare stored uint32 as int32 for signed checksum
+			// #nosec G115 // intentional: compare stored uint32 as int32 for signed checksum
 			if calcCrc != int32(readCrc) {
 				return nil, fmt.Errorf("checksum mismatch (signed): got=0x%x expected=0x%x", uint32(calcCrc), readCrc)
 			}
 		} else {
-			// #nosec G115 -- compare unsigned checksum using its two's-complement bit pattern.
+			// #nosec G115 // compare unsigned checksum using its two's-complement bit pattern.
 			calcCrc := uint32(sumUnsigned(out))
-			// #nosec G115 -- intentional: compare int32 sum as uint32 for unsigned checksum
+			// #nosec G115 // intentional: compare int32 sum as uint32 for unsigned checksum
 			if calcCrc != readCrc {
 				return nil, fmt.Errorf("checksum mismatch (unsigned): got=0x%x expected=0x%x", calcCrc, readCrc)
 			}
@@ -362,7 +362,7 @@ func decompressInto(dst, src []byte, opts normalizedOptions) (int, error) {
 
 	if opts.checksum == ChecksumSigned {
 		calcChecksum := sumSigned(dst)
-		// #nosec G115 -- stored checksum is the signed sum's two's-complement bit pattern.
+		// #nosec G115 // stored checksum is the signed sum's two's-complement bit pattern.
 		if calcChecksum != int32(storedChecksum) {
 			return consumed, fmt.Errorf(
 				"checksum mismatch (signed): got=0x%x expected=0x%x",
@@ -370,7 +370,7 @@ func decompressInto(dst, src []byte, opts normalizedOptions) (int, error) {
 			)
 		}
 	} else {
-		// #nosec G115 -- compare the unsigned sum's two's-complement bit pattern.
+		// #nosec G115 // compare the unsigned sum's two's-complement bit pattern.
 		calcChecksum := uint32(sumUnsigned(dst))
 		if calcChecksum != storedChecksum {
 			return consumed, fmt.Errorf(

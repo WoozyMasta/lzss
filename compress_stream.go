@@ -325,7 +325,7 @@ func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int6
 	binary.LittleEndian.PutUint32(
 		checksumBytes[:],
 		uint32(source.checksum),
-	) // #nosec G115 -- store checksum bit pattern
+	) // #nosec G115 // store checksum bit pattern
 
 	if _, err := countingWriter.Write(checksumBytes[:]); err != nil {
 		return source.count, countingWriter.count, err
@@ -465,7 +465,7 @@ func compressLiteralsToWriter(dst io.Writer, src io.Reader, checksumMode Checksu
 			binary.LittleEndian.PutUint32(
 				checksumBytes[:],
 				uint32(checksum),
-			) // #nosec G115 -- store checksum bit pattern
+			) // #nosec G115 // store checksum bit pattern
 
 			if err := write(checksumBytes[:]); err != nil {
 				return inputCount, written, err

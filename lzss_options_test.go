@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"strconv"
 	"testing"
 )
 
@@ -97,7 +98,7 @@ func TestOptionNormalizationValidValues(t *testing.T) {
 	input := bytes.Repeat([]byte("abc"), 32)
 
 	for _, minMatch := range []int{0, MinMatch2, MinMatchDefault} {
-		t.Run(string(rune('0'+minMatch)), func(t *testing.T) {
+		t.Run(strconv.Itoa(minMatch), func(t *testing.T) {
 			compressOpts := &CompressOptions{Checksum: ChecksumUnsigned, SearchLimit: 32, MinMatchLength: minMatch}
 
 			encoded, err := Compress(input, compressOpts)

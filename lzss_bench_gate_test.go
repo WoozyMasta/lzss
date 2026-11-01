@@ -164,7 +164,7 @@ func BenchmarkExternalTextStream(b *testing.B) {
 		b.Skip("set LZSS_BENCH_CORPUS to a structured text file")
 	}
 
-	src, err := os.ReadFile(path)
+	src, err := os.ReadFile(path) // #nosec G703 // the benchmark path is explicitly caller-configured.
 	if err != nil {
 		b.Fatalf("read benchmark corpus: %v", err)
 	}

@@ -135,7 +135,7 @@ func AppendCompress(dst, src []byte, opts *CompressOptions) ([]byte, error) {
 		}
 
 		buf := make([]byte, 4)
-		binary.LittleEndian.PutUint32(buf, uint32(crc)) // #nosec G115 -- store checksum bit pattern
+		binary.LittleEndian.PutUint32(buf, uint32(crc)) // #nosec G115 // store checksum bit pattern
 
 		out = append(out, buf...)
 
@@ -192,7 +192,7 @@ func AppendCompress(dst, src []byte, opts *CompressOptions) ([]byte, error) {
 	}
 
 	buf := make([]byte, 4)
-	binary.LittleEndian.PutUint32(buf, uint32(crc)) // #nosec G115 -- store checksum bit pattern
+	binary.LittleEndian.PutUint32(buf, uint32(crc)) // #nosec G115 // store checksum bit pattern
 
 	out = append(out, buf...)
 
@@ -257,7 +257,7 @@ func (finder *matchFinder) insert(src []byte, pos, minMatch int) {
 
 	hash := matchHash(src, pos, minMatch)
 	finder.chain[pos&windowMask] = finder.head[hash]
-	finder.head[hash] = int32(pos + 1) // #nosec G115 -- source length is checked before match finding
+	finder.head[hash] = int32(pos + 1) // #nosec G115 // source length is checked before match finding
 }
 
 // matchHash returns the hash bucket for the minimum match prefix at pos.

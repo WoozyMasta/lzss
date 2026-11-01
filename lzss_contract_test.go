@@ -65,7 +65,7 @@ func TestDecodeGoldenVectors(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			encoded := appendChecksum(test.payload, test.want, ChecksumUnsigned)
+			encoded := appendChecksum(test.payload, test.want)
 			assertDecodePathsEqual(t, test.want, encoded, DefaultOptions())
 		})
 	}
@@ -75,7 +75,7 @@ func TestDecodeGoldenVectors(t *testing.T) {
 // checks overlapping back-reference decoding with a two-byte minimum match.
 func TestDecodeOverlappingBackrefMinMatch2(t *testing.T) {
 	want := bytes.Repeat([]byte("A"), 18)
-	encoded := appendChecksum([]byte{0x01, 'A', 1, 15}, want, ChecksumUnsigned)
+	encoded := appendChecksum([]byte{0x01, 'A', 1, 15}, want)
 	assertDecodePathsEqual(t, want, encoded, &Options{MinMatchLength: MinMatch2})
 }
 
@@ -118,6 +118,7 @@ func TestRoundTripOptionMatrix(t *testing.T) {
 // TestCompressRatioRegression checks that representative compression ratios stay within expected bounds.
 func TestCompressRatioRegression(t *testing.T) {
 	longDistanceBlock := make([]byte, 3072)
+	// #nosec G404 // fixed seed keeps test data reproducible.
 	_, _ = rand.New(rand.NewSource(1)).Read(longDistanceBlock)
 
 	tests := []struct {
@@ -419,7 +420,7 @@ func TestCompressToWriterRejectsReaderNoProgress(t *testing.T) {
 // TestCompressSearchLimitBoundary checks compression behavior at search-limit boundaries.
 func TestCompressSearchLimitBoundary(t *testing.T) {
 	block := make([]byte, 3072)
-	_, _ = rand.New(rand.NewSource(2)).Read(block)
+	_, _ = rand.New(rand.NewSource(2)).Read(block) // #nosec G404 // fixed seed keeps test data reproducible.
 	input := append(append([]byte(nil), block...), block...)
 
 	inside, err := Compress(input, &CompressOptions{SearchLimit: 4096})
@@ -443,17 +444,15 @@ func TestCompressSearchLimitBoundary(t *testing.T) {
 // TestCompressOffsetBoundary checks encoding and decoding at offset boundaries.
 func TestCompressOffsetBoundary(t *testing.T) {
 	prefix := make([]byte, WindowSize)
-	_, _ = rand.New(rand.NewSource(3)).Read(prefix)
+	_, _ = rand.New(rand.NewSource(3)).Read(prefix) // #nosec G404 // fixed seed keeps test data reproducible.
 
 	compressors := []struct {
 		name     string
 		compress func([]byte, *CompressOptions) ([]byte, error)
 	}{
 		{
-			name: "slice",
-			compress: func(input []byte, opts *CompressOptions) ([]byte, error) {
-				return Compress(input, opts)
-			},
+			name:     "slice",
+			compress: Compress,
 		},
 		{
 			name: "stream",
@@ -1021,7 +1020,7 @@ func TestDecompressToWriterNonOverlapBackrefAcrossWindowWrap(t *testing.T) {
 	encoded = encoded[:len(encoded)-4]
 	encoded = append(encoded, 0x00, 0xf8, 0xff)
 	want := append(append([]byte(nil), prefix...), prefix[:MaxMatch]...)
-	encoded = appendChecksum(encoded, want, ChecksumUnsigned)
+	encoded = appendChecksum(encoded, want)
 
 	var out bytes.Buffer
 
@@ -1059,7 +1058,7 @@ func TestDecompressToWriterOverlapAcrossFlushBoundary(t *testing.T) {
 
 	payload = append(payload, 0x01, 0x0f)
 	want := append(append([]byte(nil), prefix...), bytes.Repeat([]byte{'A'}, MaxMatch)...)
-	encoded := appendChecksum(payload, want, ChecksumUnsigned)
+	encoded := appendChecksum(payload, want)
 
 	var out bytes.Buffer
 
@@ -1163,20 +1162,16 @@ func (noProgressReader) Read([]byte) (int, error) {
 }
 
 // appendChecksum appends the checksum for output to an encoded payload.
-func appendChecksum(payload, output []byte, mode ChecksumMode) []byte {
+func appendChecksum(payload, output []byte) []byte {
 	encoded := append([]byte(nil), payload...)
-
-	var checksum int32
-
-	if mode == ChecksumSigned {
-		checksum = sumSigned(output)
-	} else {
-		checksum = sumUnsigned(output)
-	}
+	checksum := sumUnsigned(output)
 
 	var checksumBytes [4]byte
 
-	binary.LittleEndian.PutUint32(checksumBytes[:], uint32(checksum))
+	binary.LittleEndian.PutUint32(
+		checksumBytes[:],
+		uint32(checksum), // #nosec G115 // preserve the checksum's raw 32-bit representation.
+	)
 
 	return append(encoded, checksumBytes[:]...)
 }
