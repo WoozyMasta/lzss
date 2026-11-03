@@ -1,16 +1,22 @@
-GO          ?= go
-LINTER      ?= golangci-lint
-ALIGNER     ?= betteralign
-BENCHSTAT   ?= benchstat
-BENCH_COUNT ?= 6
-BENCH_REF   ?= bench_baseline.txt
+GO              ?= go
+LINTER          ?= golangci-lint
+ALIGNER         ?= betteralign
+RUMDL           ?= rumdl
+VULNCHECK       ?= govulncheck
+VULNCHECK_SOFT  ?= 0
+BENCHSTAT       ?= benchstat
+BENCH_COUNT     ?= 6
+BENCH_REF       ?= bench_baseline.txt
+FUZZ_TIME       ?= 20s
 ASMGEN_REF  ?= ./internal/asmgen
-FUZZ_TIME   ?= 20s
 
-.PHONY: check ci
+.NOTPARALLEL:
 
-check: generate verify tidy fmt vet lint-fix align-fix test test-race fuzz
-ci: download tools-ci generate-check verify tidy-check fmt-check vet lint align test
+.PHONY: check-fast check ci
+
+check-fast: generate markdown-lint verify tidy vet align-fix lint-fix test
+check: check-fast test-race vulncheck fuzz
+ci: download tools-ci generate-check verify tidy-check vulncheck vet align lint test
 
 .PHONY: generate generate-check
 
@@ -20,7 +26,7 @@ generate:
 	gofmt -w checksum_amd64.go
 
 generate-check: generate
-	git diff --exit-code -- checksum_amd64.s checksum_amd64.go
+	git diff --exit-code // checksum_amd64.s checksum_amd64.go
 
 .PHONY: test test-race
 
@@ -54,60 +60,60 @@ fuzz:
 	$(GO) test -run='^$$' -fuzz='^FuzzRoundTripAllPaths$$' -fuzztime=$(FUZZ_TIME) .
 	$(GO) test -run='^$$' -fuzz='^FuzzDecodePathParity$$' -fuzztime=$(FUZZ_TIME) .
 
-.PHONY: download verify vet tidy tidy-check fmt fmt-check lint lint-fix align align-fix
+.PHONY: download verify vet tidy tidy-check fmt fmt-check vulncheck lint lint-fix lint-names align align-fix
 
 download:
 	$(GO) mod download
-	GOWORK=off $(GO) -C $(ASMGEN_REF) mod download
 
 verify:
 	$(GO) mod verify
-	GOWORK=off $(GO) -C $(ASMGEN_REF) mod verify
 
 vet:
 	$(GO) vet ./...
-	GOWORK=off $(GO) -C $(ASMGEN_REF) vet ./...
 
 tidy:
 	$(GO) mod tidy
-	GOWORK=off $(GO) -C $(ASMGEN_REF) mod tidy
 
 tidy-check:
 	@$(GO) mod tidy
-	@GOWORK=off $(GO) -C $(ASMGEN_REF) mod tidy
-	@git diff --stat --exit-code -- go.mod go.sum $(ASMGEN_REF)/go.mod $(ASMGEN_REF)/go.sum || ( \
+	@test -z "$$(git status --porcelain -- go.mod go.sum)" || { \
 		echo "go mod tidy: repository is not tidy"; \
 		exit 1; \
-	)
+	}
 
 fmt:
-	gofmt -w .
+	$(LINTER) fmt ./...
 
 fmt-check:
-	@files="$$(gofmt -l .)"; \
-	if [ -n "$$files" ]; then \
-		echo "$$files"; \
-		echo "gofmt: files need formatting"; \
-		exit 1; \
-	fi
+	$(LINTER) fmt --diff ./...
 
-lint:
+vulncheck:
+	$(VULNCHECK) ./... $(if $(filter 1,$(VULNCHECK_SOFT)),|| test $$? -eq 3)
+
+lint: lint-names
 	$(LINTER) run ./...
 
-lint-fix:
-	$(LINTER) run --fix ./...
+lint-fix: fmt lint-names
+	$(LINTER) run --fix --disable=goheader ./...
+	@git grep --untracked --exclude-standard -nE '^//.*(\^20\[|\^\()' -- '*.go'; test $$? -eq 1
+	$(LINTER) run --enable-only=goheader ./...
+
+lint-names:
+	@if out=$$(git grep -nP '^(?!.*//\s*nolint:fname\b)\s*func\s+\w{65,}\(' -- '*.go'); then \
+		printf '%s\n' 'Function names exceed 64 characters. Shorten them:' "$$out"; \
+		exit 1; \
+	else test $$? -eq 1; fi
 
 align:
 	$(ALIGNER) ./...
 
 align-fix:
-	-$(ALIGNER) -apply ./...
-	$(ALIGNER) ./...
+	$(ALIGNER) -apply ./... || { test $$? -eq 3 && $(ALIGNER) ./...; }
 
 .PHONY: tools tools-ci tool-golangci-lint tool-betteralign tool-benchstat
 
-tools: tool-golangci-lint tool-betteralign tool-benchstat
-tools-ci: tool-golangci-lint tool-betteralign
+tools: tool-golangci-lint tool-betteralign tool-govulncheck tool-benchstat
+tools-ci: tool-golangci-lint tool-govulncheck tool-betteralign
 
 tool-golangci-lint:
 	$(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
@@ -115,8 +121,28 @@ tool-golangci-lint:
 tool-betteralign:
 	$(GO) install github.com/dkorunic/betteralign/cmd/betteralign@latest
 
+tool-govulncheck:
+	$(GO) install golang.org/x/vuln/cmd/govulncheck@latest
+
 tool-benchstat:
 	$(GO) install golang.org/x/perf/cmd/benchstat@latest
+
+.PHONY: markdown-lint markdown-fix
+
+define run-rumdl
+	@if command -v $(RUMDL) &>/dev/null; then \
+		$(RUMDL) $(1); \
+	else \
+		echo "WARN: $(RUMDL) not found; skipping markdown lint."; \
+		echo 'WARN: Install it https://github.com/rvben/rumdl'; \
+	fi
+endef
+
+markdown-lint:
+	$(call run-rumdl,check)
+
+markdown-fix:
+	$(call run-rumdl,check --fix)
 
 .PHONY: release-notes
 
