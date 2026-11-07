@@ -8,7 +8,8 @@ BENCHSTAT       ?= benchstat
 BENCH_COUNT     ?= 6
 BENCH_REF       ?= bench_baseline.txt
 FUZZ_TIME       ?= 20s
-ASMGEN_REF  ?= ./internal/asmgen
+ASMGEN_REF      ?= ./internal/asmgen
+ASMGEN_GO       = GOWORK=off $(GO) -C $(ASMGEN_REF)
 
 .NOTPARALLEL:
 
@@ -21,17 +22,18 @@ ci: download tools-ci generate-check verify tidy-check vulncheck vet align lint 
 .PHONY: generate generate-check
 
 generate:
-	GOWORK=off $(GO) -C $(ASMGEN_REF) run . \
+	$(ASMGEN_GO) run . \
 		-out ../../checksum_amd64.s -stubs ../../checksum_amd64.go -pkg lzss
 	gofmt -w checksum_amd64.go
 
 generate-check: generate
-	git diff --exit-code // checksum_amd64.s checksum_amd64.go
+	git diff --exit-code -- checksum_amd64.s checksum_amd64.go
 
 .PHONY: test test-race
 
 test:
 	$(GO) test ./...
+	$(ASMGEN_GO) test ./...
 
 test-race:
 	$(GO) test -race ./...
@@ -64,39 +66,50 @@ fuzz:
 
 download:
 	$(GO) mod download
+	$(ASMGEN_GO) mod download
 
 verify:
 	$(GO) mod verify
+	$(ASMGEN_GO) mod verify
 
 vet:
 	$(GO) vet ./...
+	$(ASMGEN_GO) vet ./...
 
 tidy:
 	$(GO) mod tidy
+	$(ASMGEN_GO) mod tidy
 
 tidy-check:
 	@$(GO) mod tidy
-	@test -z "$$(git status --porcelain -- go.mod go.sum)" || { \
+	@$(ASMGEN_GO) mod tidy
+	@test -z "$$(git status --porcelain -- go.mod go.sum $(ASMGEN_REF)/go.mod $(ASMGEN_REF)/go.sum)" || { \
 		echo "go mod tidy: repository is not tidy"; \
 		exit 1; \
 	}
 
 fmt:
 	$(LINTER) fmt ./...
+	cd $(ASMGEN_REF) && GOWORK=off $(LINTER) fmt ./...
 
 fmt-check:
 	$(LINTER) fmt --diff ./...
+	cd $(ASMGEN_REF) && GOWORK=off $(LINTER) fmt --diff ./...
 
 vulncheck:
 	$(VULNCHECK) ./... $(if $(filter 1,$(VULNCHECK_SOFT)),|| test $$? -eq 3)
+	cd $(ASMGEN_REF) && GOWORK=off $(VULNCHECK) ./... $(if $(filter 1,$(VULNCHECK_SOFT)),|| test $$? -eq 3)
 
 lint: lint-names
 	$(LINTER) run ./...
+	cd $(ASMGEN_REF) && GOWORK=off $(LINTER) run ./...
 
 lint-fix: fmt lint-names
 	$(LINTER) run --fix --disable=goheader ./...
+	cd $(ASMGEN_REF) && GOWORK=off $(LINTER) run --fix --disable=goheader ./...
 	@git grep --untracked --exclude-standard -nE '^//.*(\^20\[|\^\()' -- '*.go'; test $$? -eq 1
 	$(LINTER) run --enable-only=goheader ./...
+	cd $(ASMGEN_REF) && GOWORK=off $(LINTER) run --enable-only=goheader ./...
 
 lint-names:
 	@if out=$$(git grep -nP '^(?!.*//\s*nolint:fname\b)\s*func\s+\w{65,}\(' -- '*.go'); then \
@@ -106,9 +119,11 @@ lint-names:
 
 align:
 	$(ALIGNER) ./...
+	cd $(ASMGEN_REF) && GOWORK=off $(ALIGNER) ./...
 
 align-fix:
 	$(ALIGNER) -apply ./... || { test $$? -eq 3 && $(ALIGNER) ./...; }
+	cd $(ASMGEN_REF) && { GOWORK=off $(ALIGNER) -apply ./... || { test $$? -eq 3 && GOWORK=off $(ALIGNER) ./...; }; }
 
 .PHONY: tools tools-ci tool-golangci-lint tool-betteralign tool-benchstat
 
