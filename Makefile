@@ -16,8 +16,8 @@ ASMGEN_GO       = GOWORK=off $(GO) -C $(ASMGEN_REF)
 .PHONY: check-fast check ci
 
 check-fast: generate markdown-lint verify tidy vet align-fix lint-fix test
-check: check-fast test-race vulncheck fuzz
-ci: download tools-ci generate-check verify tidy-check vulncheck vet align lint test
+check: check-fast test-386 test-race vulncheck fuzz
+ci: download tools-ci generate-check verify tidy-check vulncheck vet align lint test test-386
 
 .PHONY: generate generate-check
 
@@ -29,11 +29,14 @@ generate:
 generate-check: generate
 	git diff --exit-code -- checksum_amd64.s checksum_amd64.go
 
-.PHONY: test test-race
+.PHONY: test test-386 test-race
 
 test:
 	$(GO) test ./...
 	$(ASMGEN_GO) test ./...
+
+test-386:
+	GOARCH=386 $(GO) test -count=1 ./...
 
 test-race:
 	$(GO) test -race ./...

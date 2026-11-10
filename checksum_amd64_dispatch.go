@@ -6,8 +6,6 @@
 
 package lzss
 
-//go:generate go run checksum_amd64_avo.go -out checksum_amd64.s -stubs checksum_amd64.go
-
 // checksumSSE2Threshold avoids SIMD call overhead for smaller inputs.
 const checksumSSE2Threshold = 16
 

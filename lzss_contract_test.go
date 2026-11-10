@@ -549,8 +549,11 @@ func TestMatchFinderInputLimit(t *testing.T) {
 		t.Fatal("maximum supported input rejected")
 	}
 
-	if strconv.IntSize == 64 && !matchFinderInputTooLarge(int(int64(math.MaxInt32)+1)) {
-		t.Fatal("oversized input accepted")
+	if strconv.IntSize == 64 {
+		oversized := int64(math.MaxInt32) + 1
+		if !matchFinderInputTooLarge(int(oversized)) {
+			t.Fatal("oversized input accepted")
+		}
 	}
 }
 
