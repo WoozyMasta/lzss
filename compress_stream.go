@@ -28,7 +28,7 @@ type compressByteSource struct {
 	buf        []byte
 	pos        int
 	n          int
-	count      int64
+	count      int64 // Number of bytes returned by the source reader.
 	checksum   int32 // Checksum of bytes read into the current stream.
 	signed     bool  // Whether bytes use signed checksum interpretation.
 }
@@ -59,7 +59,6 @@ func (source *compressByteSource) read(p []byte) (int, error) {
 
 	n := copy(p, source.buf[source.pos:source.n])
 	source.pos += n
-	source.count += int64(n)
 
 	return n, nil
 }
@@ -72,7 +71,6 @@ func (source *compressByteSource) readByte() (byte, error) {
 
 	b := source.buf[source.pos]
 	source.pos++
-	source.count++
 
 	return b, nil
 }
@@ -97,6 +95,8 @@ func (source *compressByteSource) refill() error {
 	}
 
 	n, err := source.base.Read(source.buf)
+	source.count += int64(n)
+
 	if n > 0 {
 		source.pos = 0
 		source.n = n
@@ -123,7 +123,11 @@ func (source *compressByteSource) refill() error {
 }
 
 // CompressToWriter compresses one stream from src into dst using bounded memory.
-// It returns consumed input bytes and written compressed bytes (including checksum).
+//
+// It returns the number of bytes read from src and the number of bytes accepted by dst.
+// The written count includes the checksum trailer.
+// On error, src may have been read ahead beyond the input represented in dst;
+// retrying with the same reader does not resume at the first unencoded byte.
 func CompressToWriter(dst io.Writer, src io.Reader, opts *CompressOptions) (int64, int64, error) {
 	if dst == nil {
 		return 0, 0, ErrNilWriter

@@ -174,7 +174,7 @@ linters:
       allow-first-in-block: true
       allow-whole-block: false
       branch-max-lines: 1
-      case-max-lines: 0
+      case-max-lines: 1
       cuddle-max-statements: 1
       disable:
         - assign-exclusive

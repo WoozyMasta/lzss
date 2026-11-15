@@ -16,13 +16,18 @@ const (
 // ChecksumMode defines how the 4-byte checksum is computed.
 type ChecksumMode int
 
-// Options configures Decompress and Compress behavior.
+// Options configures decompression behavior.
+//
+// A nil pointer uses DefaultOptions;
+// a zero value uses an unsigned checksum without verification.
 type Options struct {
 	// Checksum sets unsigned vs signed checksum.
 	Checksum ChecksumMode
-	// VerifyChecksum: if true, Decompress returns an error on checksum mismatch.
-	// If false, mismatch is ignored (lenient mode for formats with often-bad checksums).
+
+	// VerifyChecksum makes decoders return an error on checksum mismatch.
+	// When false, decoders still read the checksum but ignore mismatches.
 	VerifyChecksum bool
+
 	// MinMatchLength is the minimum back-reference length used when decoding the length nibble.
 	//  - 3 (default): nibble + 3 -> length 3..18.
 	//  - 2: nibble + 2 -> length 2..17.

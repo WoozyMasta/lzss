@@ -141,6 +141,35 @@ func TestOptionNormalizationValidValues(t *testing.T) {
 	}
 }
 
+// TestNilAndZeroValueOptionsDiffer
+// checks nil options use defaults while zero values retain Go's zero-value semantics.
+func TestNilAndZeroValueOptionsDiffer(t *testing.T) {
+	input := bytes.Repeat([]byte("A"), 128)
+
+	encodedDefault, err := Compress(input, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	encodedZero, err := Compress(input, &CompressOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(encodedDefault) >= len(encodedZero) {
+		t.Fatalf("default output=%d zero-value output=%d", len(encodedDefault), len(encodedZero))
+	}
+
+	encodedDefault[len(encodedDefault)-1] ^= 0xff
+	if _, err := Decompress(encodedDefault, len(input), nil); err == nil {
+		t.Fatal("nil decoder options accepted a checksum mismatch")
+	}
+
+	if _, err := Decompress(encodedDefault, len(input), &Options{}); err != nil {
+		t.Fatalf("zero-value decoder options rejected a checksum mismatch: %v", err)
+	}
+}
+
 // TestCompressSearchLimitNormalization checks search limits normalize without breaking round trips.
 func TestCompressSearchLimitNormalization(t *testing.T) {
 	input := bytes.Repeat([]byte("search limit corpus "), 300)

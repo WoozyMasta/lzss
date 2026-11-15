@@ -801,6 +801,17 @@ func TestDecompressBlockTruncatedChecksumConsumption(t *testing.T) {
 			if consumed != test.consumed {
 				t.Fatalf("consumed=%d want=%d", consumed, test.consumed)
 			}
+
+			_, readerConsumed, readerErr := DecompressFromReader(
+				bytes.NewReader(encoded), len("checksum trailer"), &Options{VerifyChecksum: test.verify},
+			)
+			if !errors.Is(readerErr, ErrInputTooShort) {
+				t.Fatalf("reader error=%v want=%v", readerErr, ErrInputTooShort)
+			}
+
+			if readerConsumed != int64(len(encoded)) {
+				t.Fatalf("reader consumed=%d want=%d", readerConsumed, len(encoded))
+			}
 		})
 	}
 }
@@ -836,13 +847,24 @@ func TestDecompressToWriterLenientModesIgnoreChecksum(t *testing.T) {
 // TestDecompressBlockTruncatedLiteralRun
 // checks truncated literal runs return the expected decoding error.
 func TestDecompressBlockTruncatedLiteralRun(t *testing.T) {
-	_, consumed, err := DecompressBlock([]byte{0xff, 1, 2, 3, 4}, 8, DefaultOptions())
+	encoded := []byte{0xff, 1, 2, 3, 4}
+	_, consumed, err := DecompressBlock(encoded, 8, DefaultOptions())
+
 	if !errors.Is(err, ErrUnexpectedEOFBit) {
 		t.Fatalf("want ErrUnexpectedEOFBit, got %v", err)
 	}
 
 	if consumed != 1 {
 		t.Fatalf("consumed=%d want=1", consumed)
+	}
+
+	_, readerConsumed, err := DecompressFromReader(bytes.NewReader(encoded), 8, DefaultOptions())
+	if !errors.Is(err, ErrUnexpectedEOFBit) {
+		t.Fatalf("reader error=%v want=%v", err, ErrUnexpectedEOFBit)
+	}
+
+	if readerConsumed != int64(len(encoded)) {
+		t.Fatalf("reader consumed=%d want=%d", readerConsumed, len(encoded))
 	}
 }
 

@@ -351,7 +351,7 @@ func TestDecompressToWriterNilWriter(t *testing.T) {
 // TestDecompressToWriterChecksumMismatch
 // checks writer-based decompression reports checksum mismatches.
 func TestDecompressToWriterChecksumMismatch(t *testing.T) {
-	raw := []byte("abc")
+	raw := bytes.Repeat([]byte("abc"), 32*1024)
 
 	enc, err := Compress(raw, nil)
 	if err != nil {
@@ -365,6 +365,10 @@ func TestDecompressToWriterChecksumMismatch(t *testing.T) {
 	_, err = DecompressToWriter(&out, bytes.NewReader(enc), len(raw), nil)
 	if err == nil {
 		t.Fatal("expected checksum mismatch error")
+	}
+
+	if !bytes.Equal(out.Bytes(), raw) {
+		t.Fatalf("writer output length=%d want=%d", out.Len(), len(raw))
 	}
 }
 

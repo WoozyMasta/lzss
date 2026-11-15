@@ -36,6 +36,7 @@ func Decompress(src []byte, outLen int, opts *Options) ([]byte, error) {
 }
 
 // DecompressBlock decompresses one LZSS block from the beginning of src.
+//
 // It returns decompressed bytes and the number of consumed bytes (data + checksum).
 // Unlike Decompress, this function ignores trailing bytes after the first block.
 func DecompressBlock(src []byte, outLen int, opts *Options) ([]byte, int, error) {
@@ -52,6 +53,7 @@ func DecompressBlock(src []byte, outLen int, opts *Options) ([]byte, int, error)
 }
 
 // DecompressInto decodes one block into dst and returns the number of consumed source bytes.
+//
 // The destination length is the expected output length.
 // Trailing bytes after the block are left unconsumed.
 // The source and destination must not overlap.
@@ -69,7 +71,9 @@ func DecompressInto(dst, src []byte, opts *Options) (int, error) {
 }
 
 // DecompressFromReader decompresses one LZSS block from r and returns consumed bytes.
+//
 // Decoding stops exactly after outLen output bytes and trailing 4-byte checksum are read.
+// The count is bytes consumed from r, not bytes an underlying reader may have read ahead.
 // Wrap ordinary readers in a buffered reader to control read-ahead.
 func DecompressFromReader(r ByteReader, outLen int, opts *Options) ([]byte, int64, error) {
 	countingReader, err := newCountingByteReader(r)
@@ -91,6 +95,7 @@ func DecompressFromReader(r ByteReader, outLen int, opts *Options) ([]byte, int6
 }
 
 // DecompressNFromReader decompresses N LZSS blocks from r with expected output lengths.
+//
 // It returns decompressed blocks and total consumed byte count across all blocks.
 // Wrap ordinary readers in a buffered reader to control read-ahead.
 func DecompressNFromReader(r ByteReader, outLens []int, opts *Options) ([][]byte, int64, error) {
@@ -118,7 +123,10 @@ func DecompressNFromReader(r ByteReader, outLens []int, opts *Options) ([][]byte
 }
 
 // DecompressUntilEOF decompresses blocks from r while nextOutLen returns (outLen, true).
-// nextOutLen must provide expected unpacked size for each next block.
+//
+// nextOutLen must provide expected unpacked size for each next block;
+// false stops decoding without checking physical EOF. EOF before a requested block completes is an error.
+// Returned blocks contain every successfully decoded block.
 // Wrap ordinary readers in a buffered reader to control read-ahead.
 func DecompressUntilEOF(r ByteReader, nextOutLen func() (int, bool), opts *Options) ([][]byte, int64, error) {
 	if nextOutLen == nil {

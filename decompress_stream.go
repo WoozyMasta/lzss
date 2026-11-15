@@ -17,7 +17,10 @@ const (
 )
 
 // DecompressToWriter decompresses one LZSS block from src into dst without allocating full output.
+//
 // It returns consumed compressed byte count (including trailing checksum).
+// Output may be written before checksum verification; use it only after nil error.
+// Callers needing atomic output must stage it themselves.
 // Wrap ordinary readers in a buffered reader to control read-ahead.
 func DecompressToWriter(dst io.Writer, src ByteReader, outLen int, opts *Options) (int64, error) {
 	if dst == nil {

@@ -27,17 +27,19 @@ type matchFinder struct {
 	chain [WindowSize]int32
 }
 
-// CompressOptions configures compression (checksum mode and search limit).
+// CompressOptions configures compression. A nil pointer uses
+// DefaultCompressOptions; a zero value emits literals without match searches.
 type CompressOptions struct {
 	// Checksum mode: unsigned or signed.
 	Checksum ChecksumMode
-	// 0 = literals only; otherwise max backward distance for match search (e.g. 64..4096).
+	// SearchLimit is the maximum backward distance searched for matches.
+	// Values at or below zero emit literals only; values above MaxOffset are clamped.
 	SearchLimit int
 	// MinMatchLength: 3 (default) encodes length 3..18; 2 encodes 2..17. Zero is 3.
 	MinMatchLength int
 }
 
-// DefaultCompressOptions returns options for default compression (unsigned checksum, search limit 2048).
+// DefaultCompressOptions returns unsigned-checksum options with SearchLimit 2048.
 func DefaultCompressOptions() *CompressOptions {
 	return &CompressOptions{
 		Checksum:    ChecksumUnsigned,

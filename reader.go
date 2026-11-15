@@ -10,7 +10,10 @@ import (
 )
 
 // ByteReader is the input contract for block decoders.
-// Callers control buffering by passing a buffered reader when read-ahead is needed.
+//
+// Decoders count bytes read from this value;
+// an underlying source wrapped by it may have read ahead.
+// Pass a buffered reader to control that read-ahead.
 type ByteReader interface {
 	io.Reader
 	io.ByteReader

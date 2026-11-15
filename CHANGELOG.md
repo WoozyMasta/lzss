@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning][].
 ### Removed
 -->
 
+## Unreleased
+
+### Fixed
+
+* `CompressToWriter` reports bytes read from its source on errors,
+  including buffered read-ahead.
+
 ## [0.3.0][] - 2026-10-19
 
 ### Added

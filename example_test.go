@@ -92,6 +92,7 @@ func ExampleDecompressToWriter() {
 		panic(err)
 	}
 
+	// Use decoded output only after checksum verification succeeds.
 	fmt.Println(decoded.String(), consumed == int64(len(encoded)))
 
 	// Output: streaming decode true
@@ -121,14 +122,16 @@ func ExampleSignedLenientOptions() {
 // ExampleMinMatch2 demonstrates round-trip encoding with two-byte matches.
 func ExampleMinMatch2() {
 	input := []byte("xyxyxyxy")
-	compressOptions := &lzss.CompressOptions{MinMatchLength: lzss.MinMatch2}
+	compressOptions := lzss.DefaultCompressOptions()
+	compressOptions.MinMatchLength = lzss.MinMatch2
 
 	encoded, err := lzss.Compress(input, compressOptions)
 	if err != nil {
 		panic(err)
 	}
 
-	decodeOptions := &lzss.Options{MinMatchLength: lzss.MinMatch2, VerifyChecksum: true}
+	decodeOptions := lzss.DefaultOptions()
+	decodeOptions.MinMatchLength = lzss.MinMatch2
 
 	decoded, err := lzss.Decompress(encoded, len(input), decodeOptions)
 	if err != nil {
