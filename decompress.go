@@ -12,7 +12,9 @@ import (
 )
 
 // Decompress decompresses src into a new buffer of length outLen.
+//
 // Options nil means DefaultOptions (unsigned checksum, strict verification).
+// Callers must validate untrusted output lengths before decoding.
 func Decompress(src []byte, outLen int, opts *Options) ([]byte, error) {
 	if len(src) < 4 {
 		return nil, ErrInputTooShort
@@ -39,6 +41,7 @@ func Decompress(src []byte, outLen int, opts *Options) ([]byte, error) {
 //
 // It returns decompressed bytes and the number of consumed bytes (data + checksum).
 // Unlike Decompress, this function ignores trailing bytes after the first block.
+// Callers must validate untrusted output lengths before decoding.
 func DecompressBlock(src []byte, outLen int, opts *Options) ([]byte, int, error) {
 	if len(src) < 4 {
 		return nil, 0, ErrInputTooShort
@@ -73,6 +76,7 @@ func DecompressInto(dst, src []byte, opts *Options) (int, error) {
 // DecompressFromReader decompresses one LZSS block from r and returns consumed bytes.
 //
 // Decoding stops exactly after outLen output bytes and trailing 4-byte checksum are read.
+// outLen controls the allocation size and must be validated by callers when untrusted.
 // The count is bytes consumed from r, not bytes an underlying reader may have read ahead.
 // Wrap ordinary readers in a buffered reader to control read-ahead.
 func DecompressFromReader(r ByteReader, outLen int, opts *Options) ([]byte, int64, error) {
@@ -97,6 +101,7 @@ func DecompressFromReader(r ByteReader, outLen int, opts *Options) ([]byte, int6
 // DecompressNFromReader decompresses N LZSS blocks from r with expected output lengths.
 //
 // It returns decompressed blocks and total consumed byte count across all blocks.
+// Callers must validate individual and aggregate output sizes when lengths are untrusted.
 // Wrap ordinary readers in a buffered reader to control read-ahead.
 func DecompressNFromReader(r ByteReader, outLens []int, opts *Options) ([][]byte, int64, error) {
 	countingReader, err := newCountingByteReader(r)
@@ -127,6 +132,7 @@ func DecompressNFromReader(r ByteReader, outLens []int, opts *Options) ([][]byte
 // nextOutLen must provide expected unpacked size for each next block;
 // false stops decoding without checking physical EOF. EOF before a requested block completes is an error.
 // Returned blocks contain every successfully decoded block.
+// Callers must validate individual and aggregate output sizes when lengths are untrusted.
 // Wrap ordinary readers in a buffered reader to control read-ahead.
 func DecompressUntilEOF(r ByteReader, nextOutLen func() (int, bool), opts *Options) ([][]byte, int64, error) {
 	if nextOutLen == nil {
@@ -268,7 +274,8 @@ func decompressFromByteReader(r *countingByteReader, outLen int, opts normalized
 				// Offset can refer before start of output: fill with Filler (0x20) for those bytes.
 				if rpos < 0 {
 					fillCount := min(-rpos, need)
-					endFill := min(pos+fillCount, outLen)
+					fillCount = min(fillCount, outLen-pos)
+					endFill := pos + fillCount
 
 					for j := pos; j < endFill; j++ {
 						out[j] = Filler
@@ -281,7 +288,7 @@ func decompressFromByteReader(r *countingByteReader, outLen int, opts normalized
 
 				// Copy bytes from source to output.
 				if need > 0 && pos < outLen {
-					if pos+need > outLen {
+					if need > outLen-pos {
 						need = outLen - pos
 					}
 
@@ -347,6 +354,13 @@ func decompressFromSlice(src []byte, outLen int, opts normalizedOptions) ([]byte
 		return nil, 0, ErrNegativeOutLen
 	}
 
+	if outLen > maxPossibleDecodedSize(len(src)-4, opts.minMatchLength) {
+		consumed, reachable, err := scanSliceToOutput(src, outLen, opts.minMatchLength)
+		if !reachable {
+			return nil, consumed, err
+		}
+	}
+
 	out := make([]byte, outLen)
 
 	consumed, err := decompressInto(out, src, opts)
@@ -355,6 +369,89 @@ func decompressFromSlice(src []byte, outLen int, opts normalizedOptions) ([]byte
 	}
 
 	return out, consumed, nil
+}
+
+// maxPossibleDecodedSize returns a conservative output bound for a payload.
+func maxPossibleDecodedSize(payloadLen, minMatch int) int {
+	// The caller excludes the trailer; treating each payload pair as a pointer is conservative.
+	maxMatch := MaxMatch
+	if minMatch == MinMatch2 {
+		maxMatch--
+	}
+
+	pairs := payloadLen / 2
+	if pairs > int(^uint(0)>>1)/maxMatch {
+		return int(^uint(0) >> 1)
+	}
+
+	bound := pairs * maxMatch
+
+	if payloadLen%2 != 0 {
+		if bound > int(^uint(0)>>1)-maxMatch {
+			return int(^uint(0) >> 1)
+		}
+
+		bound += maxMatch
+	}
+
+	return bound
+}
+
+// scanSliceToOutput checks malformed input without allocating the requested output.
+func scanSliceToOutput(
+	src []byte,
+	outLen int,
+	minMatch int,
+) (int, bool, error) {
+	inPos := 0
+	remaining := outLen
+
+	for remaining > 0 {
+		if inPos >= len(src) {
+			return inPos, false, ErrUnexpectedEOF
+		}
+
+		flagByte := src[inPos]
+		inPos++
+
+		if flagByte == 0xff && remaining >= FlagBits {
+			if len(src)-inPos < FlagBits {
+				return inPos, false, ErrUnexpectedEOFBit
+			}
+
+			inPos += FlagBits
+			remaining -= FlagBits
+
+			continue
+		}
+
+		for bit := range FlagBits {
+			if remaining == 0 {
+				break
+			}
+
+			if (flagByte>>bit)&1 == 1 {
+				if inPos >= len(src) {
+					return inPos, false, ErrUnexpectedEOFBit
+				}
+
+				inPos++
+				remaining--
+
+				continue
+			}
+
+			if len(src)-inPos < 2 {
+				return inPos, false, ErrUnexpectedEOFBit
+			}
+
+			length := int(src[inPos+1]&0x0f) + minMatch
+			inPos += 2
+			remaining -= min(length, remaining)
+		}
+	}
+
+	return inPos, true, nil
 }
 
 // decompressInto decodes one block into dst using already validated options.
@@ -437,7 +534,7 @@ func decompressFromSliceCore(out, src []byte, minMatch int, verifyChecksum bool)
 				continue
 			}
 
-			if inPos+2 > len(src) {
+			if len(src)-inPos < 2 {
 				return inPos, 0, ErrUnexpectedEOFBit
 			}
 
@@ -464,7 +561,8 @@ func decompressFromSliceCore(out, src []byte, minMatch int, verifyChecksum bool)
 			// Offset can refer before start of output: fill with Filler (0x20) for those bytes.
 			if rpos < 0 {
 				fillCount := min(-rpos, need)
-				endFill := min(pos+fillCount, outLen)
+				fillCount = min(fillCount, outLen-pos)
+				endFill := pos + fillCount
 
 				for j := pos; j < endFill; j++ {
 					out[j] = Filler
@@ -477,7 +575,7 @@ func decompressFromSliceCore(out, src []byte, minMatch int, verifyChecksum bool)
 
 			// Copy bytes from source to output.
 			if need > 0 && pos < outLen {
-				if pos+need > outLen {
+				if need > outLen-pos {
 					need = outLen - pos
 				}
 
