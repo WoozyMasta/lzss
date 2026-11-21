@@ -858,7 +858,9 @@ func TestDecompressBlockTruncatedLiteralRun(t *testing.T) {
 		t.Fatalf("consumed=%d want=1", consumed)
 	}
 
-	_, readerConsumed, err := DecompressFromReader(bytes.NewReader(encoded), 8, DefaultOptions())
+	_, readerConsumed, err := DecompressFromReader(
+		bytes.NewReader(encoded), 8, DefaultOptions(),
+	)
 	if !errors.Is(err, ErrUnexpectedEOFBit) {
 		t.Fatalf("reader error=%v want=%v", err, ErrUnexpectedEOFBit)
 	}
@@ -866,6 +868,49 @@ func TestDecompressBlockTruncatedLiteralRun(t *testing.T) {
 	if readerConsumed != int64(len(encoded)) {
 		t.Fatalf("reader consumed=%d want=%d", readerConsumed, len(encoded))
 	}
+
+	t.Run("partial-late-group", func(t *testing.T) {
+		encoded := []byte{
+			0xff, 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h',
+			0xff, 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p',
+			0xff, 'q', 'r', 's',
+		}
+
+		_, sliceConsumed, sliceErr := DecompressBlock(
+			encoded, 24, DefaultOptions(),
+		)
+		if !errors.Is(sliceErr, ErrUnexpectedEOFBit) {
+			t.Fatalf("slice error=%v want=%v", sliceErr, ErrUnexpectedEOFBit)
+		}
+
+		if sliceConsumed != 19 {
+			t.Fatalf("slice consumed=%d want=19", sliceConsumed)
+		}
+
+		_, readerConsumed, readerErr := DecompressFromReader(
+			bytes.NewReader(encoded), 24, DefaultOptions(),
+		)
+		if !errors.Is(readerErr, ErrUnexpectedEOFBit) {
+			t.Fatalf("reader error=%v want=%v", readerErr, ErrUnexpectedEOFBit)
+		}
+
+		if readerConsumed != int64(len(encoded)) {
+			t.Fatalf("reader consumed=%d want=%d", readerConsumed, len(encoded))
+		}
+
+		var output bytes.Buffer
+
+		writerConsumed, writerErr := DecompressToWriter(
+			&output, bytes.NewReader(encoded), 24, DefaultOptions(),
+		)
+		if !errors.Is(writerErr, ErrUnexpectedEOFBit) {
+			t.Fatalf("writer error=%v want=%v", writerErr, ErrUnexpectedEOFBit)
+		}
+
+		if writerConsumed != int64(len(encoded)) {
+			t.Fatalf("writer consumed=%d want=%d", writerConsumed, len(encoded))
+		}
+	})
 }
 
 // TestDecompressFromReaderLiteralGroups
