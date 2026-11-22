@@ -26,7 +26,7 @@ var (
 	ErrNegativeOutLen = errors.New("output length must be non-negative")
 	// ErrEmptyInput indicates that the provided compressed input is empty.
 	ErrEmptyInput = errors.New("input is empty")
-	// ErrInputTooLarge indicates that input exceeds the match finder's supported size.
+	// ErrInputTooLarge indicates that input or its encoded result exceeds supported size limits.
 	ErrInputTooLarge = errors.New("input is too large")
 	// ErrInvalidMinMatchLength indicates that the minimum match length is unsupported.
 	ErrInvalidMinMatchLength = errors.New("minimum match length must be 2 or 3")

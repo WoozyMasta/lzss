@@ -16,8 +16,15 @@ and this project adheres to [Semantic Versioning][].
 
 ## Unreleased
 
+### Changed
+
+* Batch literal-only slice compression into complete flag groups.
+* Reuse caller-provided `AppendCompress` capacity.
+
 ### Fixed
 
+* Reject unrepresentable compressed-size
+  and destination-prefix bounds before encoding.
 * `CompressToWriter` reports bytes read from its source on errors,
   including buffered read-ahead.
 

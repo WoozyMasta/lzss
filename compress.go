@@ -67,6 +67,18 @@ func AppendCompress(dst, src []byte, opts *CompressOptions) ([]byte, error) {
 	}
 
 	limit := normalized.searchLimit
+	nilDestination := dst == nil
+	compressedSize, ok := maxCompressedSize(len(src))
+
+	if !ok {
+		return dst, ErrInputTooLarge
+	}
+
+	maxDstLen, ok := maxAppendCompressedSize(len(dst), compressedSize)
+	if !ok {
+		return dst, ErrInputTooLarge
+	}
+
 	if limit > 0 && matchFinderInputTooLarge(len(src)) {
 		return dst, ErrInputTooLarge
 	}
@@ -81,16 +93,39 @@ func AppendCompress(dst, src []byte, opts *CompressOptions) ([]byte, error) {
 		crc = sumUnsigned(src)
 	}
 
-	// Pre-allocate: worst case is all literals + flag bytes + 4 crc; slight overestimate.
-	bufCap := len(src) + (len(src)+7)/8 + 4 + 64
-	if cap(dst)-len(dst) < bufCap {
-		grown := make([]byte, len(dst), len(dst)+bufCap)
-		copy(grown, dst)
+	if limit <= 0 {
+		if cap(dst)-len(dst) < compressedSize {
+			grown := make([]byte, len(dst), maxDstLen)
+			copy(grown, dst)
 
-		dst = grown
+			dst = grown
+		}
+
+		out := dst
+		for len(src) >= FlagBits {
+			out = append(out, 0xff)
+			out = append(out, src[:FlagBits]...)
+			src = src[FlagBits:]
+		}
+
+		if len(src) > 0 {
+			flags := byte((1 << len(src)) - 1)
+			out = append(out, flags)
+			out = append(out, src...)
+		}
+
+		out = append(out, 0, 0, 0, 0)
+		binary.LittleEndian.PutUint32(out[len(out)-4:], uint32(crc)) // #nosec G115 // store checksum bit pattern
+
+		return out, nil
 	}
 
 	out := dst
+	if nilDestination {
+		out = make([]byte, 0, compressedSize)
+	}
+
+	minMatch := normalized.minMatchLength
 
 	var flagByte byte
 
@@ -111,38 +146,6 @@ func AppendCompress(dst, src []byte, opts *CompressOptions) ([]byte, error) {
 	}
 
 	startChunk()
-
-	minMatch := normalized.minMatchLength
-
-	// If search limit is 0, we don't need to search for matches.
-	if limit <= 0 {
-		// Fast path for literals only (no match search window needed).
-		for i := range src {
-			flagByte |= 1 << bitCount
-
-			out = append(out, src[i])
-
-			bitCount++
-			if bitCount == FlagBits {
-				writeFlags()
-
-				if i+1 < len(src) {
-					startChunk()
-				}
-			}
-		}
-
-		if bitCount > 0 {
-			writeFlags()
-		}
-
-		buf := make([]byte, 4)
-		binary.LittleEndian.PutUint32(buf, uint32(crc)) // #nosec G115 // store checksum bit pattern
-
-		out = append(out, buf...)
-
-		return out, nil
-	}
 
 	finder := new(matchFinder)
 	i := 0
@@ -199,6 +202,41 @@ func AppendCompress(dst, src []byte, opts *CompressOptions) ([]byte, error) {
 	out = append(out, buf...)
 
 	return out, nil
+}
+
+// maxCompressedSize returns the maximum encoded size for a non-empty input.
+func maxCompressedSize(srcLen int) (int, bool) {
+	if srcLen <= 0 {
+		return 0, false
+	}
+
+	flagBytes := srcLen / FlagBits
+	if srcLen%FlagBits != 0 {
+		flagBytes++
+	}
+
+	maxInt := int(^uint(0) >> 1)
+	extra := flagBytes + 4
+
+	if srcLen > maxInt-extra {
+		return 0, false
+	}
+
+	return srcLen + extra, true
+}
+
+// maxAppendCompressedSize checks the destination prefix plus maximum encoded size.
+func maxAppendCompressedSize(dstLen, compressedSize int) (int, bool) {
+	if dstLen < 0 || compressedSize < 0 {
+		return 0, false
+	}
+
+	maxInt := int(^uint(0) >> 1)
+	if dstLen > maxInt-compressedSize {
+		return 0, false
+	}
+
+	return dstLen + compressedSize, true
 }
 
 // find returns the longest indexed match and its backward offset for pos.
