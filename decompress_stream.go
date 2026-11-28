@@ -58,7 +58,7 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 	var calcCrc int32
 
 	produced := 0
-	outputBuf := make([]byte, 0, WindowSize+streamWriteBufferSize+MaxMatch)
+	outputBuf := make([]byte, 0, min(outLen, WindowSize+streamWriteBufferSize+MaxMatch))
 
 	flush := func(n int) error {
 		if n == 0 {
