@@ -189,15 +189,14 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 				continue
 			}
 
-			match := r.scratch[:need]
 			fillerLen := min(max(offset-produced, 0), need)
 
 			for i := range fillerLen {
-				match[i] = Filler
+				r.scratch[i] = Filler
 			}
 
 			if fillerLen > 0 {
-				if err := emitSpan(match[:fillerLen]); err != nil {
+				if err := emitSpan(r.scratch[:fillerLen]); err != nil {
 					return err
 				}
 
@@ -208,13 +207,14 @@ func decompressToWriterFromByteReader(dst io.Writer, r *countingByteReader, outL
 				continue
 			}
 
-			match = match[:need]
-
 			if offset >= need {
-				sourcePos := len(outputBuf) - offset
-				copy(match, outputBuf[sourcePos:sourcePos+need])
+				start := len(outputBuf)
+				outputBuf = outputBuf[:start+need]
+				copy(outputBuf[start:], outputBuf[start-offset:start-offset+need])
 
-				if err := emitSpan(match); err != nil {
+				produced += need
+
+				if err := flushReady(); err != nil {
 					return err
 				}
 
