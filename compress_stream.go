@@ -113,6 +113,8 @@ func (source *compressByteSource) refill() error {
 
 	if err != nil {
 		if errors.Is(err, io.EOF) {
+			source.pendingErr = io.EOF
+
 			return io.EOF
 		}
 

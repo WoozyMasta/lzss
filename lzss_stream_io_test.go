@@ -81,6 +81,46 @@ func TestCompressToWriterProcessesBytesBeforeEOF(t *testing.T) {
 	}
 }
 
+// TestCompressToWriterStopsReadingAfterEOF checks later data is not consumed after EOF.
+func TestCompressToWriterStopsReadingAfterEOF(t *testing.T) {
+	for _, searchLimit := range []int{0, 2048} {
+		t.Run(fmt.Sprintf("search-limit-%d", searchLimit), func(t *testing.T) {
+			reader := &readCountingReader{base: bytes.NewReader([]byte("abc"))}
+
+			var output bytes.Buffer
+
+			consumed, written, err := CompressToWriter(
+				&output,
+				reader,
+				&CompressOptions{SearchLimit: searchLimit},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if consumed != 3 || written != int64(output.Len()) {
+				t.Fatalf(
+					"consumed=%d written=%d output-size=%d; want consumed=3",
+					consumed, written, output.Len(),
+				)
+			}
+
+			if reader.calls != 2 {
+				t.Fatalf("Read calls=%d want=2", reader.calls)
+			}
+
+			decoded, err := Decompress(output.Bytes(), len("abc"), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if string(decoded) != "abc" {
+				t.Fatalf("decoded=%q want=%q", decoded, "abc")
+			}
+		})
+	}
+}
+
 // TestCompressToWriterProcessesBytesBeforeReaderError
 // checks streaming compression writes data returned with a reader error.
 func TestCompressToWriterProcessesBytesBeforeReaderError(t *testing.T) {
