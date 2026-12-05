@@ -3,7 +3,11 @@
 package lzss
 
 // sumUnsignedSSE2 returns a byte sum using SSE2 PSADBW.
+//
+//go:noescape
 func sumUnsignedSSE2(data []byte) int32
 
 // sumSignedSSE2 returns a byte sum using SSE2 PSADBW.
+//
+//go:noescape
 func sumSignedSSE2(data []byte) int32

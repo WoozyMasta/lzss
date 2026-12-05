@@ -24,6 +24,7 @@ func main() {
 // emitChecksum generates an SSE2 byte-sum implementation.
 func emitChecksum(name string, signed bool) {
 	TEXT(name, NOSPLIT, "func(data []byte) int32")
+	Pragma("noescape")
 	Doc(name + " returns a byte sum using SSE2 PSADBW.")
 
 	ptr := Load(Param("data").Base(), GP64())
