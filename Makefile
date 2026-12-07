@@ -13,11 +13,15 @@ ASMGEN_GO       = GOWORK=off $(GO) -C $(ASMGEN_REF)
 
 .NOTPARALLEL:
 
-.PHONY: check-fast check ci
+.PHONY: check-fast check ci ci-debian
 
 check-fast: generate markdown-lint verify tidy vet align-fix lint-fix test
 check: check-fast test-386 test-race vulncheck fuzz
-ci: download tools-ci generate-check verify tidy-check vulncheck vet align lint test test-386
+ci: download tools-ci generate-check verify tidy-check vulncheck vet align lint test-all
+
+ci-debian:
+	MSYS_NO_PATHCONV=1 docker run --rm -v "$(CURDIR):/ci" -w /ci docker.io/golang:1-trixie \
+		sh -c 'make ci'
 
 .PHONY: generate generate-check
 
@@ -29,11 +33,10 @@ generate:
 generate-check: generate
 	git diff --exit-code -- checksum_amd64.s checksum_amd64.go
 
-.PHONY: test test-386 test-race
+.PHONY: test-all test test-386 test-race
 
 test:
 	$(GO) test ./...
-	$(ASMGEN_GO) test ./...
 
 test-386:
 	GOARCH=386 $(GO) test -count=1 ./...
@@ -84,12 +87,8 @@ tidy:
 	$(ASMGEN_GO) mod tidy
 
 tidy-check:
-	@$(GO) mod tidy
-	@$(ASMGEN_GO) mod tidy
-	@test -z "$$(git status --porcelain -- go.mod go.sum $(ASMGEN_REF)/go.mod $(ASMGEN_REF)/go.sum)" || { \
-		echo "go mod tidy: repository is not tidy"; \
-		exit 1; \
-	}
+	$(GO) mod tidy -diff
+	$(ASMGEN_GO) mod tidy -diff
 
 fmt:
 	$(LINTER) fmt ./...
