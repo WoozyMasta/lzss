@@ -14,12 +14,14 @@ and this project adheres to [Semantic Versioning][].
 ### Removed
 -->
 
-## Unreleased
+## [0.3.1][] - 2026-12-07
 
 ### Changed
 
 * Batch literal-only slice compression into complete flag groups.
 * Reuse caller-provided `AppendCompress` capacity.
+* Reduce streaming decoder buffer allocation for short outputs.
+* Avoid temporary copies for non-overlapping stream backreferences.
 
 ### Fixed
 
@@ -27,6 +29,10 @@ and this project adheres to [Semantic Versioning][].
   and destination-prefix bounds before encoding.
 * `CompressToWriter` reports bytes read from its source on errors,
   including buffered read-ahead.
+* Bound slice decoder allocation for impossible output sizes.
+* Preserve EOF across buffered stream compression reads.
+
+[0.3.1]: https://github.com/WoozyMasta/lzss/compare/v0.3.0...v0.3.1
 
 ## [0.3.0][] - 2026-10-19
 
